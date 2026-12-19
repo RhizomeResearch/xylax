@@ -3,7 +3,7 @@
 ## Overview
 
 JAX-, SciPy-, TensorFlow-, and PyTorch-free CPU host layer for `xylax.text`. Owns main-process tokenizer resolution and
-validation (`tokenizer.py`), per-PID immutable Rust `Tokenizer` caching, deterministic and stochastic host text
+validation (`tokenizer.py`), per-PID immutable Rust `CompiledTokenizer` caching, deterministic and stochastic host text
 transforms (`transforms.py`), and local text release builders (`./sources/EGM.md`).
 
 ## Interface
@@ -22,9 +22,9 @@ transforms (`transforms.py`), and local text release builders (`./sources/EGM.md
     `"tokenizer.json"`, strips baked-in truncation/padding, verifies `0 <= pad_token_id < vocab_size`, runs the 3-probe
     non-empty affine framing check + bidirectional `add_bos_token`/`add_eos_token` reconciliation (or pair-mode probe
     for `text_pair=True`), and emits path-free `ResolvedArtifacts.provenance["tokenizer"]`.
-  - `[tokenizer.py:load_cached_tokenizer]` loads and verifies SHA-256 on bounded buffer bytes (`Tokenizer.from_buffer`)
-    into a module-level per-PID immutable cache keyed by `(pid, expected_sha256, max_length_or_none, strategy_or_none)`
-    (lock-free `.get()` on warm PID hits, `threading.Lock` on PID reset / cache miss).
+  - `[tokenizer.py:load_cached_tokenizer]` verifies the bounded read against SHA-256, then caches the compiled tokenizer
+    per process under `(pid, expected_sha256, max_length_or_none, strategy_or_none)` (lock-free `.get()` on warm PID
+    hits, `threading.Lock` on PID reset / cache miss).
 - **Host Text Transforms (`transforms.py`)**:
   - Untrusted-input caps `[transforms.py:MAX_TEXT_BYTES]` (`4 MiB`) and `[transforms.py:MAX_TEXT_ITEMS]` (`64`).
   - Shared helpers `[transforms.py:_extract_and_validate_strings]` and pure-NumPy `[transforms.py:_slice_frame_and_pad]`
@@ -34,7 +34,7 @@ transforms (`transforms.py`), and local text release builders (`./sources/EGM.md
     - `[transforms.py:TokenizeAndPackTextOp]` (`is_stochastic=False`): Path A deterministic single-text (bare encode +
       `_slice_frame_and_pad`) and `text_pair` (`longest_first`) encoding.
     - `[transforms.py:TokenizeUnwindowedTextOp]` (`is_stochastic=False`): Path B numeric-only preprocess emitting
-      `(_flat_token_ids, _token_offsets)` via `encode_batch_fast` for `random_train_first_eval` or `_token_ids` for
+      `(_flat_token_ids, _token_offsets)` via `encode_batch` for `random_train_first_eval` or `_token_ids` for
       `random_window`.
     - `[transforms.py:PackPretokenizedTextOp]` (`is_stochastic=False`): zero-dependency integer ID validation
       (`0 <= id <= 2**31 - 1`, bool rejection, empty `[]` allowed, uniform rejection of pre-padded `attention_mask`
@@ -47,18 +47,17 @@ transforms (`transforms.py`), and local text release builders (`./sources/EGM.md
 
 ## Invariants
 
-- **Strict Host Firewall & Deferred Rayon Init**: Zero `jax`, `jaxlib`, `scipy`, `tensorflow`, `torch`, `torchcodec`, or
+- **Strict Host Firewall & Worker Threads**: Zero `jax`, `jaxlib`, `scipy`, `tensorflow`, `torch`, `torchcodec`, or
   `grain` imports (`TID251`). All `tokenizers` and `huggingface_hub` imports stay strictly function-local inside
-  `tokenizer.py` (`os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")` before import) so unpickling ops inside
-  Grain workers never initializes Rayon before `_WorkerInitFn` clamps `RAYON_NUM_THREADS=1`.
+  `tokenizer.py`. In Grain workers only, `_compile_tokenizer` sets `tokenizers.set_max_threads(1)` before compiling.
 - **Air-Gapped Pinned HF Cache & Strict Error Translation**: For pinned 40-hex SHAs whose `tokenizer.json` is cached
   locally, optional `tokenizer_config.json` is probed via `try_to_load_from_cache` / `local_files_only=True` (zero
   network calls). On online fetches, `LocalEntryNotFoundError` is caught ahead of `EntryNotFoundError` so transient
   network errors are never misreported as 404; HTTP `401`/`403`/gated raises `PermissionError` naming `HF_TOKEN`, and
   404 on `tokenizer.json` raises `FileNotFoundError` pointing to `wrap` + `pretokenized`.
-- **Picklability & Tamper Detection**: Rust `Tokenizer` instances live only in the module-level dict, never on op
-  instances, so `fn(0)` never attaches unpicklable state prior to worker spawn. Every cache miss verifies
-  `sha256(raw) == expected_sha256` before constructing `Tokenizer.from_buffer(raw)`.
+- **Picklability & Tamper Detection**: Rust `CompiledTokenizer` instances live only in the module-level dict, never on
+  op instances, so `fn(0)` never attaches unpicklable state prior to worker spawn. Every cache miss verifies
+  `sha256(raw) == expected_sha256` before parsing the UTF-8 JSON with `Tokenizer.from_str`.
 - **Privacy & Caps**: Input validation logs byte counts and item counts, never raw document prose.
 
 ## Side Effects

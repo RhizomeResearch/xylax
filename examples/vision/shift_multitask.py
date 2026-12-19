@@ -74,7 +74,10 @@ def main() -> None:
     bundle = xylax.load(
         source,
         spec,
-        loader_options=LoaderOptions(global_batch_size=2, mode="eval", seed=0),
+        # Keep dense annotations in process so one batch fits on small runners.
+        loader_options=LoaderOptions(
+            global_batch_size=2, mode="eval", seed=0, num_workers=0
+        ),
     )
     print(source.describe_source())
     with bundle.iter_ready() as batches:

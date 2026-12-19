@@ -75,6 +75,10 @@ sh tests/doctor/test_package_support.sh                                     # wh
   opt-in suites). Run `uv sync` afterward to restore the zero-`torch`/`tensorflow` environment, and clean leftover empty
   namespace-package directories (e.g. `site-packages/tensorflow_datasets/core/`) with
   `find <dir> -type d -empty -delete` so they do not defeat `pytest.importorskip`.
+- **Wheel dependency checks:** `package-support` resolves extras from wheel metadata independently of `uv.lock`. Keep
+  tokenizer bounds aligned in the `text` and `dev` extras and the development group. Exercise both local resolution and
+  worker encoding before raising the upper bound. With `tokenizers` 1.x only `set_max_threads(1)` limits the worker
+  pool. The Rayon environment variables alone have no effect on tokenization.
 - **Regenerating acoustic oracles:** To keep the default test environment torch-free while generating fixtures, use
   `UV_PROJECT_ENVIRONMENT=artifact-staging/preset-oracles uv sync --locked --extra golden --no-install-project --no-default-groups`,
   then run the fixture generator with `artifact-staging/preset-oracles/bin/python`.

@@ -142,11 +142,34 @@ if extra == "base":
         batch = next(iter(it))
     assert batch["input_ids"].shape == (2, 8)
 elif extra == "text":
+    import tempfile
+    from pathlib import Path
+
     import huggingface_hub
     import tokenizers
+    from xylax.text.host.tokenizer import load_cached_tokenizer
 
-    assert callable(tokenizers.Tokenizer.from_buffer)
     assert callable(huggingface_hub.hf_hub_download)
+    # Exercise the tokenizer API resolved by a fresh wheel install, outside uv.lock.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "tokenizer.json"
+        vocab = {"[PAD]": 0, "[UNK]": 1, "red": 2, "[CLS]": 3}
+        tokenizer = tokenizers.Tokenizer(tokenizers.models.WordLevel(vocab, unk_token="[UNK]"))
+        tokenizer.padding = tokenizers.Padding(pad_id=vocab["[PAD]"])
+        tokenizer.post_processor = tokenizers.processors.TemplateProcessing(
+            single=[{"ids": [vocab["[CLS]"]]}, {"seq": "A"}]
+        )
+        tokenizer.save(path)
+        spec = xylax.text.TextSpec(
+            tokenizer=xylax.text.TokenizerConfig.from_file(path),
+            max_length=8,
+            labeled=False,
+        )
+        artifacts = spec.resolve_artifacts()
+        assert artifacts.provenance["tokenizer"]["vocab_size"] == 4
+        runtime = artifacts.runtime["tokenizer"]
+        tok = load_cached_tokenizer(runtime.local_path, runtime.expected_sha256)
+        assert tok.encode("red").ids == [3, 2]
 elif extra == "tfds":
     # from_tfds relies on these entrypoints working without TensorFlow installed.
     from array_record.python.array_record_data_source import ArrayRecordDataSource

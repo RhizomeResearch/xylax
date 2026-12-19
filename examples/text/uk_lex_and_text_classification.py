@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from tokenizers import Tokenizer
+from tokenizers import Padding, Tokenizer
 from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 from tokenizers.processors import TemplateProcessing
@@ -52,15 +52,19 @@ def _write_demo_tokenizer(dest: Path) -> Path:
     vocab = {tok: idx for idx, tok in enumerate(vocab_tokens)}
     tok = Tokenizer(WordLevel(vocab=vocab, unk_token="[UNK]"))
     tok.pre_tokenizer = Whitespace()
+    single = [{"ids": [vocab["[CLS]"]]}, {"seq": "A"}, {"ids": [vocab["[SEP]"]]}]
     tok.post_processor = TemplateProcessing(
-        single="[CLS] $A [SEP]",
-        pair="[CLS] $A [SEP] $B:1 [SEP]:1",
-        special_tokens=[("[CLS]", vocab["[CLS]"]), ("[SEP]", vocab["[SEP]"])],
+        single=single,
+        pair=[
+            *single,
+            {"seq": "B", "type_id": 1},
+            {"ids": [vocab["[SEP]"]], "type_id": 1},
+        ],
     )
-    tok.enable_padding(pad_id=vocab["[PAD]"], pad_token="[PAD]")
+    tok.padding = Padding(pad_id=vocab["[PAD]"])
     dest.mkdir(parents=True, exist_ok=True)
     out = dest / "tokenizer.json"
-    tok.save(str(out))
+    tok.save(out)
     return out
 
 

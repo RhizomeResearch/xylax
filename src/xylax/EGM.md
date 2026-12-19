@@ -158,8 +158,8 @@ flowchart TD
       WavMix/Mixup/CutMix/BatchMixStyle ops.
 - `./text/EGM.md`: Standalone text modality root (`TextSample` schema, `TokenizerConfig`, `TextSpec`, 4 built-in
   presets, and `uk_lex` registration; no `*.device` subpackage).
-  - `./text/host/EGM.md`: JAX-free main-process tokenizer resolver, per-PID immutable Rust `Tokenizer` cache, and 4 text
-    host transform ops.
+  - `./text/host/EGM.md`: JAX-free main-process tokenizer resolver, per-PID immutable Rust `CompiledTokenizer` cache,
+    and 4 text host transform ops.
     - `./text/host/sources/EGM.md`: Local `UK-LEX` release builder (`from_uk_lex`).
 - `./multimodal/EGM.md`: Composite vision+text modality root (`VisionTextSample`, `VisionTextSpec`, branch plan merger,
   4 built-in presets, and `mm_imdb`/`arxivcap`/`biomedica` registrations; no `*.device` subpackage).
@@ -205,7 +205,7 @@ flowchart TD
   archive path traversal/symlinks, and atomic cache writes; image decode enforces `256 MiB` / `32,768` dim /
   `64,000,000` pixel limits; audio decode enforces a `256 MiB` (`67,108,864` float32 samples) budget before allocation;
   text enforces `128 MiB` tokenizer / `1 MiB` tokenizer-config / `4 MiB` UTF-8 text / `64` multi-text-item caps, and
-  Grain workers clamp `TOKENIZERS_PARALLELISM=false` and `RAYON_NUM_THREADS=1`.
+  Grain workers set `tokenizers.set_max_threads(1)` when compiling text tokenizers.
 - **Cross-Modal Parity**: Vision, acoustic, text, and multimodal pipelines share identical contracts for `metadata_mode`
   (`"full"`, `"numeric_only"`, `"none"`), `padding_mask`, deterministic eval views, replay epochs, cache cutpoints,
   4-device sharding, and `MetadataSidecar` tracking.

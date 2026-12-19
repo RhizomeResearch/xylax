@@ -414,7 +414,9 @@ class TokenizeAndPackTextOp:
                 max_length=self.max_length,
                 strategy="longest_first",
             )
-            enc = tok.encode(t1, t2, add_special_tokens=self.runtime.add_special_tokens)
+            enc = tok.encode(
+                (t1, t2), add_special_tokens=self.runtime.add_special_tokens
+            )
             ids = enc.ids
             used_len = len(ids)
             out_ids = np.empty(self.max_length, dtype=np.int32)
@@ -517,7 +519,7 @@ class TokenizeUnwindowedTextOp:
                 keep_all_candidates=True,
             )
             assert isinstance(candidates, list)
-            encodings = tok.encode_batch_fast(candidates, add_special_tokens=False)
+            encodings = tok.encode_batch(candidates, add_special_tokens=False)
             offsets = np.empty(len(encodings) + 1, dtype=np.int64)
             offsets[0] = 0
             for idx, enc in enumerate(encodings):

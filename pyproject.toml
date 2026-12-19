@@ -52,7 +52,7 @@ acoustic-ffmpeg = [
     "av",
 ]
 text = [
-    "tokenizers>=0.22.2",
+    "tokenizers>=1.0.0,<2",
     "huggingface-hub>=1.0",
 ]
 golden = [
@@ -70,7 +70,7 @@ dev = [
     "pytest>=9.0.2",
     "soundfile>=0.12",
     "soxr>=0.5",
-    "tokenizers>=0.22.2",
+    "tokenizers>=1.0.0,<2",
 ]
 
 [build-system]
@@ -96,7 +96,7 @@ dev = [
     "pytest>=9.0.2",
     "soundfile>=0.12",
     "soxr>=0.5",
-    "tokenizers>=0.22.2",
+    "tokenizers>=1.0.0,<2",
 ]
 
 [tool.uv.build-backend]

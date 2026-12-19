@@ -1,8 +1,7 @@
 """Main-process tokenizer resolution, framing probes, and per-PID buffer cache (JAX-free).
 
 All ``tokenizers`` and ``huggingface_hub`` imports remain strictly function-local so
-importing ``xylax.text`` or unpickling host transforms never triggers Rust Rayon
-initialization before Grain's ``_WorkerInitFn`` clamps ``RAYON_NUM_THREADS=1``.
+importing ``xylax.text`` or unpickling host transforms never loads optional dependencies.
 """
 
 from __future__ import annotations
@@ -15,12 +14,14 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from xylax.core.sources import source_cache_dir
 from xylax.core.specs import ResolvedArtifacts
 
 if TYPE_CHECKING:
+    from tokenizers import CompiledTokenizer
+
     from xylax.text.specs import TokenizerConfig
 
 MAX_TOKENIZER_BYTES = 128 * 1024 * 1024
@@ -29,9 +30,13 @@ MAX_TOKENIZER_CONFIG_BYTES = 1 * 1024 * 1024
 _PINNED_HEX_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _FRAME_PROBES: tuple[str, ...] = ("a", "hello world", "xylax probe 123")
 
+_TruncationStrategy = Literal["longest_first", "only_first", "only_second"]
+
 _CACHE_LOCK = threading.Lock()
 _CACHE_PID: int | None = None
-_TOKENIZER_CACHE: dict[tuple[int, str, int | None, str | None], Any] = {}
+_TOKENIZER_CACHE: dict[
+    tuple[int, str, int | None, _TruncationStrategy | None], CompiledTokenizer
+] = {}
 
 
 @dataclass(frozen=True)
@@ -57,16 +62,34 @@ class _ResolvedTokenizerRuntime:
         return dict(self.provenance)
 
 
-def _import_tokenizers() -> Any:
-    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+def _compile_tokenizer(
+    raw: bytes,
+    *,
+    max_length: int | None,
+    strategy: _TruncationStrategy | None,
+) -> tuple[CompiledTokenizer, int | None]:
+    from xylax.core import engine
+
     try:
-        from tokenizers import Tokenizer
+        import tokenizers
     except ImportError as exc:
         raise ImportError(
             "Text tokenization requires the 'tokenizers' package; install it with "
             "pip install 'xylax[text]'."
         ) from exc
-    return Tokenizer
+    # The thread limit is process-wide. Leave the caller's pool alone.
+    if engine._IN_GRAIN_WORKER:
+        tokenizers.set_max_threads(1)
+
+    spec = tokenizers.Tokenizer.from_str(raw.decode("utf-8"))
+    pad_id = spec.padding.pad_id if spec.padding is not None else None
+    spec.padding = None
+    spec.truncation = (
+        tokenizers.Truncation(max_length=max_length, strategy=strategy)
+        if max_length is not None and strategy is not None
+        else None
+    )
+    return spec.compile(), pad_id
 
 
 def _import_huggingface_hub() -> Any:
@@ -297,7 +320,7 @@ def _extract_token_string(config: Mapping[str, Any], key: str) -> str | None:
 
 
 def _lookup_required_special_id(
-    tok: Any, tok_cfg: Mapping[str, Any], key: str, flag_name: str
+    tok: CompiledTokenizer, tok_cfg: Mapping[str, Any], key: str, flag_name: str
 ) -> int:
     token_str = _extract_token_string(tok_cfg, key)
     if token_str is None:
@@ -313,7 +336,7 @@ def _lookup_required_special_id(
 
 
 def _lookup_optional_special_id(
-    tok: Any, tok_cfg: Mapping[str, Any], key: str
+    tok: CompiledTokenizer, tok_cfg: Mapping[str, Any], key: str
 ) -> int | None:
     token_str = _extract_token_string(tok_cfg, key)
     if token_str is None:
@@ -323,7 +346,7 @@ def _lookup_optional_special_id(
 
 
 def _probe_single_text_frame(
-    tok: Any,
+    tok: CompiledTokenizer,
     *,
     add_special_tokens: bool,
     tok_cfg: Mapping[str, Any] | None,
@@ -429,14 +452,13 @@ def _probe_single_text_frame(
 
 
 def _probe_text_pair(
-    tok: Any,
+    tok: CompiledTokenizer,
     *,
     add_special_tokens: bool,
     tok_cfg: Mapping[str, Any] | None,
     max_length: int,
 ) -> None:
-    tok.enable_truncation(max_length=max_length, strategy="longest_first")
-    enc = tok.encode("a", "b", add_special_tokens=add_special_tokens)
+    enc = tok.encode(("a", "b"), add_special_tokens=add_special_tokens)
     ids = list(enc.ids)
     if len(ids) > max_length or not ids:
         raise ValueError(
@@ -444,7 +466,7 @@ def _probe_text_pair(
             f"max_length={max_length}."
         )
     if add_special_tokens:
-        empty_pair = tok.encode("", "", add_special_tokens=True)
+        empty_pair = tok.encode(("", ""), add_special_tokens=True)
         if len(empty_pair.ids) >= max_length:
             raise ValueError(
                 f"max_length ({max_length}) leaves no content budget for text_pair "
@@ -530,23 +552,15 @@ def resolve_tokenizer(
     )
     tok_cfg, config_sha256 = _parse_tokenizer_config(raw_cfg)
 
-    tokenizer_cls = _import_tokenizers()
-    tok = tokenizer_cls.from_buffer(raw_tok)
-    padding_info = tok.padding
-    baked_pad_id = (
-        padding_info.get("pad_id") if isinstance(padding_info, Mapping) else None
+    tok, baked_pad_id = _compile_tokenizer(
+        raw_tok,
+        max_length=max_length if text_pair else None,
+        strategy="longest_first" if text_pair else None,
     )
-    tok.no_truncation()
-    tok.no_padding()
-
     vocab_size = int(tok.get_vocab_size(with_added_tokens=True))
     pad_token_id: int | None = config.pad_token_id
-    if (
-        pad_token_id is None
-        and isinstance(baked_pad_id, int)
-        and not isinstance(baked_pad_id, bool)
-    ):
-        pad_token_id = int(baked_pad_id)
+    if pad_token_id is None:
+        pad_token_id = baked_pad_id
     if pad_token_id is None and tok_cfg is not None:
         pad_token_id = _lookup_optional_special_id(tok, tok_cfg, "pad_token")
     if pad_token_id is None:
@@ -616,9 +630,9 @@ def load_cached_tokenizer(
     expected_sha256: str,
     *,
     max_length: int | None = None,
-    strategy: str | None = None,
-) -> Any:
-    """Load an immutable per-PID Rust ``Tokenizer`` from verified bounded buffer bytes."""
+    strategy: _TruncationStrategy | None = None,
+) -> CompiledTokenizer:
+    """Load a compiled tokenizer per process from a bounded, verified read."""
     global _CACHE_PID
     pid = os.getpid()
     key = (pid, expected_sha256, max_length, strategy)
@@ -644,13 +658,7 @@ def load_cached_tokenizer(
                 f"Tokenizer file {local_path!r} checksum mismatch: expected "
                 f"{expected_sha256}, got {actual_sha}."
             )
-        tokenizer_cls = _import_tokenizers()
-        tok = tokenizer_cls.from_buffer(raw)
-        tok.no_padding()
-        if max_length is not None and strategy is not None:
-            tok.enable_truncation(max_length=max_length, strategy=strategy)
-        else:
-            tok.no_truncation()
+        tok, _ = _compile_tokenizer(raw, max_length=max_length, strategy=strategy)
         _TOKENIZER_CACHE[key] = tok
         return tok
 

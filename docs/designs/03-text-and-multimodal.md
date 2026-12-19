@@ -40,7 +40,7 @@ in the initial v2.0.0 codebase:
    [the `clip_image_224` preset](../reference/presets.md#classification-and-image-encoders) left text tokenization and
    pairing external. Callers had to hand-roll tokenizers, truncation/windowing for long documents (e.g., 2,000–10,000+
    token legal statutes in `UK-LEX`), multi-string caption/plot selection (`MM-IMDb`, COCO), and `int32`/`bool` padding
-   without breaking XLA static shapes or oversubscribing Rust Rayon threadpools inside spawned Grain workers.
+   without breaking XLA static shapes or oversubscribing tokenizer thread pools inside spawned Grain workers.
 1. **No multimodal composition without duplicating vision code:** `xylax.vision` and `xylax.acoustic` were isolated
    sibling packages with `Modality = Literal["vision", "acoustic"]`. Building an image+text pipeline forced callers
    either to copy vision's decode/crop/RandAugment/normalize stages or to stitch two disconnected iterators
@@ -65,11 +65,11 @@ in the initial v2.0.0 codebase:
 exclusion, lazy byte-offset JSONL + multi-label `class_to_index` in `from_manifest`, shared host
 `NormalizeLabelTransform` (`multi_label_encoding="indices" | "multi_hot"`) + pure-JAX `PrepareLabelsOp` in
 `xylax.jax.mixing`, typed `ResolvedArtifacts` + `PipelineSpec.compile_with_artifacts`, per-transform worker preflight
-with Rayon clamping, and a `CorruptionModality` split.
+with tokenizer thread limits, and a `CorruptionModality` split.
 
 ## Goals
 
-- **Standalone `xylax.text` with strict dependency isolation:** Install `xylax[text]` (`tokenizers>=0.22.2`,
+- **Standalone `xylax.text` with strict dependency isolation:** Install `xylax[text]` (`tokenizers>=1.0.0,<2`,
   `huggingface-hub>=1.0`) and execute text pipelines with zero `PIL`, `cv2`, `soundfile`, `soxr`, `transformers`,
   `sentencepiece`, `torch`, or `tensorflow` imports—and zero `scipy` imports in `xylax.text` source modules, eager
   `import xylax.text`, `xylax.text.host`, or spawned Grain workers. Run `TokenizerConfig.pretokenized` pipelines in base
@@ -86,7 +86,7 @@ with Rayon clamping, and a `CorruptionModality` split.
 - **Cryptographic tokenizer provenance and worker safety:** Keep `TokenizerConfig` (`from_file`, `from_hf`,
   `pretokenized`) JSON-round-trippable and offline-constructible; resolve external `tokenizer.json` (+ optional sibling
   `tokenizer_config.json`) once per `load()` in the main process; pin resolved byte SHA-256 into `ExecutedConfig`,
-  `ReplayState`, host cache fingerprints, and `PipelineBundle.describe()`; clamp Rust Rayon threadpools in workers;
+  `ReplayState`, host cache fingerprints, and `PipelineBundle.describe()`; clamp tokenizer thread pools in workers;
   preflight sources and host transforms; and enforce fixed host untrusted byte caps.
 - **Shared multi-label supervision and leak-free metadata defaults:** Exclude canonical and `columns`-mapped text keys
   from default `metadata_columns=None` auto-retention across all six columnar leaf builders; support JSONL `list[str]` +
@@ -237,11 +237,12 @@ Key boundaries (details in [`src/xylax/EGM.md`](../../src/xylax/EGM.md)):
   image/audio libraries; `xylax.multimodal` composes only `vision` and `text`; eager imports keep `jax`, `jaxlib`,
   `scipy`, `grain`, `tokenizers`, `huggingface_hub`, `PIL`, `cv2`, `torch`, `tensorflow`, and `transformers` out of
   `sys.modules`.
-- **Packaging (`pyproject.toml`):** Optional extra `text = ["tokenizers>=0.22.2", "huggingface-hub>=1.0"]` (no separate
-  `[multimodal]` extra; multimodal installs `xylax[vision,text]`).
-- **Worker & Rayon safety:** `_WorkerInitFn.__call__` unconditionally clamps `TOKENIZERS_PARALLELISM=false` and
-  `RAYON_NUM_THREADS=1` before `assert_worker_isolation()`, while `tokenizers` stays strictly function-local inside
-  `xylax.text.host.tokenizer`.
+- **Packaging (`pyproject.toml`):** The `text` extra requires `tokenizers>=1.0.0,<2` and `huggingface-hub>=1.0`. The
+  resolver and worker cache parse the verified bytes with `Tokenizer.from_str` and compile after clearing baked padding
+  and setting truncation. Multimodal installs `xylax[vision,text]`.
+- **Worker threads:** `_WorkerInitFn` marks Grain worker processes. When each worker first loads a tokenizer,
+  `_compile_tokenizer` calls `tokenizers.set_max_threads(1)`. The setting is process-wide and stays untouched in the
+  parent. Imports remain function-local in `xylax.text.host.tokenizer`.
 
 ### 2. Core & Sources Prerequisites
 
@@ -289,8 +290,8 @@ strict mode-field validation, path-traversal guards on `filename`, and `0 <= pad
 cached pinned 40-hex SHAs offline without network calls), loads optional companion `tokenizer_config.json`, strips
 baked-in truncation/padding, verifies affine special-token framing + bidirectional `add_bos_token`/`add_eos_token`
 reconciliation (or pair probing for `text_pair=True`), emits path-free `ResolvedArtifacts.provenance["tokenizer"]`, and
-passes `_ResolvedTokenizerRuntime` privately in `ResolvedArtifacts.runtime`. Workers load verified buffer bytes
-(`Tokenizer.from_buffer`) into a module-level per-PID immutable cache keyed by `(pid, sha256, max_length, strategy)`.
+passes `_ResolvedTokenizerRuntime` privately in `ResolvedArtifacts.runtime`. Workers compile verified JSON and cache the
+immutable result per process using the key `(pid, sha256, max_length, strategy)`.
 
 #### 3.2 `TextSpec`, Two-Path Numeric Compilation & Batch Contract
 
@@ -465,11 +466,11 @@ ______________________________________________________________________
 - **Security & Untrusted Input Safety:** Fixed host caps enforce `MAX_TEXT_BYTES = 4 MiB`, `MAX_TEXT_ITEMS = 64`,
   `MAX_TOKENIZER_BYTES = 128 MiB`, `MAX_TOKENIZER_CONFIG_BYTES = 1 MiB`, and `MAX_JSONL_LINE_BYTES = 16 MiB`; error
   messages never log raw prose; `PathGuard` and relative-path checks block symlinks and traversal; workers verify
-  `sha256(raw) == expected_sha256` before `Tokenizer.from_buffer(raw)`.
+  `sha256(raw) == expected_sha256` before parsing the UTF-8 bytes with `Tokenizer.from_str`.
 - **Performance, Memory & `/dev/shm` Economics:** Compact `int32` + `bool` keeps `/dev/shm` at `20.0 MiB`
   (`max_length=8192`, `B=64`, `num_workers=4`, `per_worker_buffer_size=2`, `emit_token_type_ids=False`);
   `LazyJsonlRecordSource` scales worker pickle size at `~12 B/row + in-memory metadata/path columns`; leaf text
-  exclusion keeps `metadata.arrow` and `MetadataSidecar` prose-free; worker Rayon clamping prevents threadpool
+  exclusion keeps `metadata.arrow` and `MetadataSidecar` prose-free; worker thread limits prevent thread pool
   oversubscription.
 - **Backward Compatibility:** Zero modifications to `VisionClassificationSpec` fields, `DecodeVisionImage` fields, or
   the 40 pinned vision `preset_hash()` digests; empty `resolved_artifacts` is omitted from `ExecutedConfig` v2;

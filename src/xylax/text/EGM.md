@@ -5,7 +5,7 @@
 Standalone text modality package providing the canonical text sample schema, JAX-free declarative `TokenizerConfig` and
 `TextSpec` pipeline compiler, 4 built-in presets (3 tokenizer-free task templates and `modernbert`), `UK-LEX` dataset
 registration, and a strict host boundary (`./host/EGM.md`). Standalone tokenization runs on the optional `xylax[text]`
-extra (`tokenizers>=0.22.2`, `huggingface-hub>=1.0`), while `TokenizerConfig.pretokenized(...)` runs in base `xylax`
+extra (`tokenizers>=1.0.0,<2`, `huggingface-hub>=1.0`), while `TokenizerConfig.pretokenized(...)` runs in base `xylax`
 with zero optional extras. `xylax.text` introduces no `*.device` subpackage: device label preparation reuses
 `xylax.jax.mixing.PrepareLabelsOp` lazily inside `TextSpec.compile_with_artifacts(...)`.
 

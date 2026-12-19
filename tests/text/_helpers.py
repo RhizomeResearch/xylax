@@ -13,14 +13,13 @@ def build_synthetic_tokenizer_file(
     filename: str = "tokenizer.json",
     vocab: dict[str, int] | None = None,
     add_template: bool = True,
-    single_template: str = "[CLS] $A [SEP]",
-    pair_template: str = "[CLS] $A [SEP] $B:1 [SEP]:1",
+    single_specials: tuple[str, str] = ("[CLS]", "[SEP]"),
     baked_pad_id: int | None = 0,
     baked_truncation: int | None = None,
     tokenizer_config: dict[str, Any] | None = None,
 ) -> Path:
     """Create a deterministic offline WordLevel tokenizer.json (+ optional config)."""
-    from tokenizers import Tokenizer
+    from tokenizers import Padding, Tokenizer, Truncation
     from tokenizers.models import WordLevel
     from tokenizers.pre_tokenizers import Whitespace
     from tokenizers.processors import TemplateProcessing
@@ -66,28 +65,29 @@ def build_synthetic_tokenizer_file(
     tok = Tokenizer(WordLevel(vocab=vocab, unk_token="[UNK]"))
     tok.pre_tokenizer = Whitespace()
     if add_template:
-        specials = [
-            (name, vocab[name])
-            for name in ("[CLS]", "[SEP]", "<bos>", "<eos>")
-            if name in vocab
-        ]
+        start, end = single_specials
         tok.post_processor = TemplateProcessing(
-            single=single_template,
-            pair=pair_template,
-            special_tokens=specials,
+            single=[{"ids": [vocab[start]]}, {"seq": "A"}, {"ids": [vocab[end]]}],
+            pair=[
+                {"ids": [vocab["[CLS]"]]},
+                {"seq": "A"},
+                {"ids": [vocab["[SEP]"]]},
+                {"seq": "B", "type_id": 1},
+                {"ids": [vocab["[SEP]"]], "type_id": 1},
+            ],
         )
     if baked_pad_id is not None:
         pad_tok = next(
             (k for k, v in vocab.items() if v == baked_pad_id),
             "[PAD]",
         )
-        tok.enable_padding(pad_id=baked_pad_id, pad_token=pad_tok)
+        tok.padding = Padding(pad_id=baked_pad_id, pad_token=pad_tok)
     if baked_truncation is not None:
-        tok.enable_truncation(max_length=baked_truncation)
+        tok.truncation = Truncation(max_length=baked_truncation)
 
     tok_path = dest_dir / filename
     tok_path.parent.mkdir(parents=True, exist_ok=True)
-    tok.save(str(tok_path))
+    tok.save(tok_path)
 
     if tokenizer_config is not None:
         cfg_path = tok_path.parent / "tokenizer_config.json"

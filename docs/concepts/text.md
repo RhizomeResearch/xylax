@@ -11,6 +11,9 @@ Install the standalone text extra:
 pip install "xylax[text]>=2,<3"
 ```
 
+The text extra requires `tokenizers>=1.0.0,<2`. If another dependency requires an older version, tokenize upstream and
+pass token IDs to `TokenizerConfig.pretokenized()` with base Xylax.
+
 For dataset recipes (`UK-LEX`, `DeBERTa-v3`, `EmbeddingGemma`), see [datasets.md](../reference/datasets.md) and
 [presets.md](../reference/presets.md); the runnable example is
 [`examples/text/uk_lex_and_text_classification.py`](../../examples/text/uk_lex_and_text_classification.py).
@@ -69,10 +72,9 @@ Key resolution and worker-safety guarantees:
 - **Cryptographic pinning:** The resolved `tokenizer.json` SHA-256 (and optional `tokenizer_config.json` SHA-256),
   `vocab_size`, `pad_token_id`, `lowercase`, and `add_special_tokens` are recorded in `ExecutedConfig`, `ReplayState`,
   host cache fingerprints, and the `[Artifacts]` block of `bundle.describe()`. Workers verify the SHA-256 on bounded
-  file reads (`<= 128 MiB`) before loading `Tokenizer.from_buffer(raw)`.
-- **Rayon threadpool clamping:** Spawned Grain workers unconditionally clamp `TOKENIZERS_PARALLELISM=false` and
-  `RAYON_NUM_THREADS=1` before unpickling host ops, and Rust `Tokenizer` instances stay in a module-level per-PID cache
-  so worker pickling stays fast and fork-safe.
+  file reads (`<= 128 MiB`) before compiling the verified JSON.
+- **Worker threads:** Each spawned Grain worker uses one tokenizer thread and caches compiled tokenizers locally.
+  In-process tokenization respects the application's thread settings.
 - **Safety bounds:** Text ops enforce fixed caps of `MAX_TEXT_BYTES = 4 MiB` total UTF-8 per record and
   `MAX_TEXT_ITEMS = 64` for `list[str]` inputs, never logging raw prose on validation failures.
 

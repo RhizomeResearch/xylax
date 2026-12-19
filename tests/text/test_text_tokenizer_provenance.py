@@ -120,7 +120,7 @@ def test_tokenizer_config_errors_and_bidirectional_bos_eos(tmp_path: Path) -> No
     # add_bos_token=False strips leading bos_token; add_eos_token=False with absent eos is no-op
     p_strip = build_synthetic_tokenizer_file(
         tmp_path / "strip",
-        single_template="<bos> $A <eos>",
+        single_specials=("<bos>", "<eos>"),
         baked_pad_id=0,
         tokenizer_config={
             "bos_token": "<bos>",
@@ -540,6 +540,8 @@ class RecordWorkerEnvOp:
     def to_dict(self):
         return {{}}
     def __call__(self, sample, rng=None):
+        import tokenizers
+        assert tokenizers.get_max_threads() == 1
         assert os.environ.get("TOKENIZERS_PARALLELISM") == "false", os.environ.get("TOKENIZERS_PARALLELISM")
         assert os.environ.get("RAYON_NUM_THREADS") == "1", os.environ.get("RAYON_NUM_THREADS")
         return sample
@@ -551,6 +553,8 @@ if __name__ == "__main__":
     from xylax.sources import from_records
     from xylax.text.specs import TextSpec, TokenizerConfig
 
+    import tokenizers
+    tokenizers.set_max_threads(2)
     assert os.environ.get("TOKENIZERS_PARALLELISM") == "true"
     src = from_records(
         [{{"text": "hello world", "label": 0}}, {{"text": "cat dog", "label": 1}}],
@@ -562,7 +566,7 @@ if __name__ == "__main__":
     plan_with_probe = replace(
         plan,
         host=HostStage(
-            preprocess=(RecordWorkerEnvOp(), *plan.host.preprocess),
+            preprocess=(*plan.host.preprocess, RecordWorkerEnvOp()),
             augment=plan.host.augment,
             op_index_offset=plan.host.op_index_offset,
             required_input_keys=plan.host.required_input_keys,
@@ -578,6 +582,7 @@ if __name__ == "__main__":
     with bundle.iter_host() as it:
         batch = next(iter(it))
     assert batch["input_ids"].shape == (2, 8)
+    assert tokenizers.get_max_threads() == 2
     print("OK")
 """,
         encoding="utf-8",

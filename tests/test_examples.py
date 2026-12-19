@@ -339,9 +339,21 @@ def test_example_with_local_data(relative, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(datasets, "load_dataset", _hub_fixture)
     _local_data(tmp_path)
     if relative == "vision/shift_multitask.py":
+        from types import SimpleNamespace
+
         from test_vision_shift_source import _write_tree
 
         _write_tree(tmp_path)
+        if sys.platform.startswith("linux"):
+            # Exercise the real Grain preflight with Docker's default 64 MiB /dev/shm.
+            statvfs = os.statvfs
+
+            def runner_statvfs(path):
+                if path == "/dev/shm":
+                    return SimpleNamespace(f_bavail=16384, f_frsize=4096)
+                return statvfs(path)
+
+            monkeypatch.setattr(os, "statvfs", runner_statvfs)
     elif relative == "vision/wilds_fmow.py":
         from test_vision_wilds_sources import _install_fake_wilds
 
