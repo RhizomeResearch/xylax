@@ -102,7 +102,7 @@ def main() -> None:
         print("label:", np.asarray(batch["label"])[0])
     if mode == "eval" and ("semantic" in batch or "panoptic" in batch):
         # A geometry sanity check on targets. For model scores, restore logits
-        # before thresholding / argmax (see docs/datasets.md).
+        # before thresholding / argmax (see docs/reference/datasets.md).
         record = {key: value[0] for key, value in batch["geometry"].items()}
         if "panoptic" in batch:
             ids = batch["panoptic"]["mask"][0]

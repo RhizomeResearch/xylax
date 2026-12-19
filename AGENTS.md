@@ -8,11 +8,18 @@ Repository-specific reference for `xylax`.
   links to every per-directory `EGM.md`. Read the target directory's `EGM.md` (including its `## Verification` commands)
   before modifying code in it.
 - **Design specs:** Authoritative specs live under [docs/designs/SITEMAP.md](docs/designs/SITEMAP.md)
-  ([01-architecture.md](docs/designs/01-architecture.md), [02-sources.md](docs/designs/02-sources.md)). When behavior
-  evolves, mutate the existing `docs/designs/0X-*.md` spec in place rather than adding a new one—changes to
-  `docs/designs/` require prior approval.
+  ([01-architecture.md](docs/designs/01-architecture.md), [02-sources.md](docs/designs/02-sources.md),
+  [03-text-and-multimodal.md](docs/designs/03-text-and-multimodal.md)). When behavior evolves, mutate the existing
+  `docs/designs/0X-*.md` spec in place rather than adding a new one—changes to `docs/designs/` require prior approval.
 - **Post-change sync:** After checks pass, update every affected per-directory `EGM.md` in its existing style (no prior
-  approval needed), and update `README.md` / `docs/*.md` when public contracts change.
+  approval needed). For each source or design change, check the [public guides](docs/index.md), README, CPU fixtures and
+  [Xylax skill](src/xylax/.agents/skills/xylax/SKILL.md) together. Fix affected content in the same revision. Keep
+  signatures in source, runnable examples in the guides or scripts and only non-obvious contracts and pointers in the
+  packaged skill. Wheels and the distribution mirror consume that file. If no documentation, EGM, skill or example
+  changes are needed, give a specific reason on a `Documentation impact: ...` line in the merge request description.
+- **Documentation checks:** Run the [CPU checks](docs/dev/index.md) and update [redirects](docs/redirects.json) when
+  moving a page. For bug or feature reports, use the shared `rhizome` skill's permission gates before writing a local
+  file or posting to GitHub.
 - **Scratch & intake:** Write ephemeral EGM scratch (briefs, plans, checklists, reports) to git-ignored `tmp/egm/`. Raw
   team intake lives in git-ignored `tmp/intake/`; extract durable constraints into `docs/designs/` only when asked, and
   never link `tmp/intake/` from tracked files.
@@ -64,8 +71,8 @@ sh tests/doctor/test_package_support.sh                                     # wh
   including untracked/gitignored `.md` files—format with `uv run --locked --only-group lint mdformat --wrap 120 <paths>`
   or remove scratch `.md` files (note `tmp/` is excluded). Ruff also formats fenced Python blocks in Markdown.
 - **Shared `.devenv` venv after `--extra` / `[golden]`:** `uv run --extra ...` mutates `.devenv` (see
-  [docs/golden_tests.md](docs/golden_tests.md) and [src/xylax/sources/EGM.md](src/xylax/sources/EGM.md) for opt-in
-  suites). Run `uv sync` afterward to restore the zero-`torch`/`tensorflow` environment, and clean leftover empty
+  [docs/dev/golden-tests.md](docs/dev/golden-tests.md) and [src/xylax/sources/EGM.md](src/xylax/sources/EGM.md) for
+  opt-in suites). Run `uv sync` afterward to restore the zero-`torch`/`tensorflow` environment, and clean leftover empty
   namespace-package directories (e.g. `site-packages/tensorflow_datasets/core/`) with
   `find <dir> -type d -empty -delete` so they do not defeat `pytest.importorskip`.
 - **Regenerating acoustic oracles:** To keep the default test environment torch-free while generating fixtures, use
@@ -80,6 +87,6 @@ sh tests/doctor/test_package_support.sh                                     # wh
   4-device pytest subprocess per session instead of one interpreter per test.
 - **`jj` new-file size limit:** `jj` refuses to snapshot new files over 1 MiB (`Refused to snapshot`), leaving them
   untracked; commit a larger test fixture once with `jj --config snapshot.max-new-file-size=2MiB status`.
-- **Examples and docs figures:** Add new offline examples to `OFFLINE_RUNS` / `PLOT_RUNS` in `tests/test_examples.py`.
-  Rerun `examples/{vision,acoustic}/plot_*.py` with `MPLBACKEND=Agg` after changing a preset, augmentation, or
-  corruption shown in `docs/assets/*.jpg`.
+- **Examples and docs figures:** Register every script in `OFFLINE_RUNS`, `FIXTURE_RUNS` or `PLOT_RUNS` in
+  `tests/test_examples.py`. Rerun `examples/{vision,acoustic}/plot_*.py` with `MPLBACKEND=Agg` after changing a preset,
+  augmentation, or corruption shown in `docs/assets/*.jpg`.

@@ -49,8 +49,8 @@ host preprocessing/augmentation/sources (`./host/EGM.md`) and pure-JAX `jit`-com
   `xylax.sources.uris.register_builtin_uri_loaders()` for the shared `hf:` / `tfds:` catalog loaders (column renaming
   uses `xylax.sources.from_hf(..., columns=...)`, not URI query options).
 - **Preset Registration (`presets.py`)**: Groups registrations by classification, SSL, WILDS and dense targets.
-  `imagenet` and `cifar10` are the two preset aliases. See `docs/presets.md` for the canonical names and references.
-  Official semantic ID conversions and COCO `segments_info` adaptation live in `annotations.py`.
+  `imagenet` and `cifar10` are the two preset aliases. See `docs/reference/presets.md` for the canonical names and
+  references. Official semantic ID conversions and COCO `segments_info` adaptation live in `annotations.py`.
 - **Local benchmark builders (`datasets.py`)**: Lazy `from_cityscapes`, `from_ade20k`, `from_kitti_road`,
   `from_coco_panoptic`, `from_real_iad`, `from_polypgen`, `from_acdc`, `from_muses` and `from_wild_time_fmow` return
   ordinary tabular sources. These releases are downloaded by the user, so they have a builder and no URI:

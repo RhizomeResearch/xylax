@@ -185,4 +185,4 @@ decoding.
   `XYLAX_LIVE_ZENODO_URI` is set, with split `XYLAX_LIVE_ZENODO_SPLIT`, default `val`, and runs the SHIFT smoke, which
   downloads only the val/front `det_2d.json` (~51 MB) with `images=False`, checks its SHA-256 against the Hub, and
   indexes it, when `huggingface_hub` is importable)
-- User guide: `docs/sources.md`.
+- User guide: `docs/how-to/sources.md`.

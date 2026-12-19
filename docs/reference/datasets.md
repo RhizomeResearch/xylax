@@ -4,16 +4,14 @@ Recipes for loading well-known datasets with xylax. Each one gives the extras to
 source call, and the preset to start from. Two runnable catalogs implement the vision and acoustic recipes below; SHIFT,
 the [local benchmark releases](#local-benchmark-releases), and the
 [text and multimodal benchmarks](#text-and-multimodal-benchmarks) have their own examples
-([`shift_multitask.py`](../examples/vision/shift_multitask.py),
-[`benchmark_datasets.py`](../examples/vision/benchmark_datasets.py),
-[`uk_lex_and_text_classification.py`](../examples/text/uk_lex_and_text_classification.py),
-[`vision_text_benchmarks.py`](../examples/multimodal/vision_text_benchmarks.py)):
+([`shift_multitask.py`](../../examples/vision/shift_multitask.py),
+[`benchmark_datasets.py`](../../examples/vision/benchmark_datasets.py),
+[`uk_lex_and_text_classification.py`](../../examples/text/uk_lex_and_text_classification.py),
+[`vision_text_benchmarks.py`](../../examples/multimodal/vision_text_benchmarks.py)):
 
 ```bash
 python examples/vision/popular_datasets.py --list
-python examples/vision/popular_datasets.py --dataset cifar10 --split test
 python examples/acoustic/popular_datasets.py --list
-python examples/acoustic/popular_datasets.py --dataset esc50 --split 5
 ```
 
 Hub datasets download on first use into `<data_dir>/hf` (default `~/.cache/xylax/hf`); pass `--data-dir` to put them
@@ -21,7 +19,7 @@ elsewhere. Every Hub repository named here stores parquet files and loads with `
 only a dataset loading script, such as `google/speech_commands` and `frgfm/imagenette`, no longer load with
 `datasets>=4`; use the copies or original archives listed below instead.
 
-How the sources work is in [sources.md](sources.md), and presets are in [presets.md](presets.md).
+How the sources work is in [sources.md](../how-to/sources.md), and presets are in [presets.md](presets.md).
 
 ## Image classification
 
@@ -49,95 +47,50 @@ resolution without flips.
 ### Hugging Face Hub datasets
 
 Install `xylax[vision,hf]`. A `hf:` URI passes the Hub columns through unchanged, so it works when the repository
-already has an `image` column and an integer `label` column. Use `from_hf` to rename columns or to keep extra metadata:
+already has an `image` column and an integer `label` column. Use `from_hf` to rename columns or to keep extra metadata.
 
-```python
-import xylax
-import xylax.vision  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.sources import from_hf
-from xylax.vision import VisionClassificationSpec
-
-options = LoaderOptions(global_batch_size=128, mode="train", seed=0)
-
-cifar100 = xylax.load(
-    from_hf(
-        "uoft-cs/cifar100",
-        split="train",
-        columns={"image": "img", "label": "fine_label"},
-        metadata_columns=["coarse_label"],
-    ),
-    VisionClassificationSpec.from_preset("cifar100").replace(num_classes=100),
-    loader_options=options,
-)
-tiny_imagenet = xylax.load(
-    "hf:zh-plus/tiny-imagenet",
-    VisionClassificationSpec.from_preset("_default").replace(
-        num_classes=200, image_size=64
-    ),
-    split="train",
-    loader_options=options,
-)
-```
+For CIFAR-100 keep `coarse_label` as metadata while training on `fine_label`. The
+[vision catalog](../../examples/vision/popular_datasets.py) implements the corresponding loaders, including the 64 px
+Tiny-ImageNet override.
 
 ### Imagenette and ImageNet class folders
 
-Imagenette is a 10-class ImageNet subset published by fast.ai as a tarball of `train/` and `val/` class folders:
+Imagenette is a 10-class ImageNet subset published by fast.ai as a tarball of `train/` and `val/` class folders.
 
-```bash
-curl -LO https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-320.tgz
-tar -xzf imagenette2-320.tgz
-```
+Extract the [320 px archive](https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-320.tgz) under your data directory.
 
 ImageNet-1k (ILSVRC-2012) has no public download. Request it from [image-net.org](https://image-net.org), then lay the
 validation images out like the training ones, `<root>/val/<wnid>/*.JPEG`. Both trees load with `from_folder`, which
 reads class indices from the sorted folder names and keeps `train` and `val` aligned
-([`imagenet_class_folder.py`](../examples/vision/imagenet_class_folder.py)):
+([`imagenet_class_folder.py`](../../examples/vision/imagenet_class_folder.py)).
 
-```python
-import xylax
-import xylax.vision  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.sources import from_folder
-from xylax.vision import VisionClassificationSpec
-
-bundle = xylax.load(
-    from_folder("imagenette2-320", split="train"),
-    VisionClassificationSpec.from_preset("transfer_224").replace(num_classes=10),
-    loader_options=LoaderOptions(global_batch_size=64, mode="train", seed=0),
-)
-```
+Start with `transfer_224` and ten classes for Imagenette. Keep the same class vocabulary when loading the validation
+split.
 
 ### Zenodo and WILDS catalogs
 
 `import xylax.vision` registers the `zenodo:` and `wilds:` URIs. `zenodo:<record>?file=<archive>` downloads and checks
 an archive from a Zenodo record, extracts it under `<data_dir>/zenodo`, and reads its class folders
-([`imagenet16_zenodo.py`](../examples/vision/imagenet16_zenodo.py)). `wilds:` needs the `[wilds]` extra; its options
-(`download`, `split_scheme`, `source_metadata`, ...) are in [vision.md §5](vision.md#5-wilds-source-loading), and
-[`wilds_fmow.py`](../examples/vision/wilds_fmow.py) pairs FMoW with a local cache.
+([`imagenet16_zenodo.py`](../../examples/vision/imagenet16_zenodo.py)). `wilds:` needs the `[wilds]` extra; its options
+(`download`, `split_scheme`, `source_metadata`, ...) are in
+[vision.md §5](../concepts/vision.md#5-wilds-source-loading), and [`wilds_fmow.py`](../../examples/vision/wilds_fmow.py)
+pairs FMoW with a local cache.
 
 ## Segmentation
 
 [SHIFT](#driving-scenes-shift) is the only segmentation dataset xylax downloads. Several releases you download yourself
 have a ready-made builder; see [local benchmark releases](#local-benchmark-releases). For any other dataset, build a
-source with image and mask path columns, from a manifest or from Python lists:
+source with image and mask path columns, from a manifest or from Python lists.
 
-```python
-from xylax.sources import from_columns
-
-source = from_columns(
-    {"image": ["images/0001.jpg"], "mask": ["masks/0001.png"]},
-    path_columns=("image", "mask"),
-    base_dir="/data/my-segmentation",
-)
-```
+Use `from_columns` with `path_columns=("image", "mask")` and set `base_dir` to the release root. Keep the same row order
+across both lists. See [compact semantic targets](../../examples/vision/semantic_targets.py).
 
 Masks are 8- or 16-bit grayscale PNGs of class values; panoptic datasets use COCO RGB `panoptic_mask` PNGs plus a
 `segments` table. The `segmentation_a1`/`a2`/`a3` presets are `VisionDenseSpec` recipes without labels: add the
 dataset's label contract with `.replace(semantic=SemanticTargetConfig(class_values=...))` (or
-`panoptic=PanopticTargetConfig(...)`). [vision.md §12–15](vision.md#12-replayable-dense-targets) covers the presets, and
-[`lars_local_inventory.py`](../examples/vision/lars_local_inventory.py) admits the LaRS maritime dataset from its local
-archives.
+`panoptic=PanopticTargetConfig(...)`). [vision.md §12–15](../concepts/vision.md#12-replayable-dense-targets) covers the
+presets, and [`lars_local_inventory.py`](../../examples/vision/lars_local_inventory.py) admits the LaRS maritime dataset
+from its local archives.
 
 ## Driving scenes (SHIFT)
 
@@ -198,28 +151,13 @@ Metadata holds `example_id` (`<view>/<video>/<frame:08d>`), `view`, `video`, `vi
 frame's domain attributes: `weather_coarse`, `timeofday_coarse`, `weather_fine`, `timeofday_fine`, `town`, and simulator
 parameters such as `cloudiness`, `fog_density`, and `sun_altitude_angle` (attributes whose values all parse as numbers
 become `float64`). They are Arrow columns, so a pre-filter selects domains without reading images. Each annotation feeds
-one `VisionDenseSpec` target family:
+one `VisionDenseSpec` target family.
 
-```python
-import xylax
-import xylax.vision  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.core.filters import filter_by_metadata
-from xylax.vision import VisionDenseSpec
+For clear daytime scenes pass `pre_filter=filter_by_metadata(weather_coarse="clear", timeofday_coarse="daytime")` with
+the `shift_multitask` spec.
 
-spec = VisionDenseSpec.from_preset("shift_multitask")
-clear_days = xylax.load(
-    "shift:front?annotations=semseg,depth,flow,det_3d,det_insseg_2d&download=true",
-    spec,
-    split="train",
-    data_dir="/data/xylax",
-    pre_filter=filter_by_metadata(weather_coarse="clear", timeofday_coarse="daytime"),
-    loader_options=LoaderOptions(global_batch_size=8, mode="train", seed=0),
-)
-```
-
-[`shift_multitask.py`](../examples/vision/shift_multitask.py) shows how to select a subset of annotations and maps boxes
-back to original pixels.
+[`shift_multitask.py`](../../examples/vision/shift_multitask.py) shows how to select a subset of annotations and maps
+boxes back to original pixels.
 
 ## Local benchmark releases
 
@@ -228,30 +166,15 @@ instead of downloading it. Each `from_<dataset>(root, *, split, ...)` builder in
 random-access source for `xylax.load(source, spec, ...)`. It indexes paths and labels up front and reads pixels only
 when a record is loaded. Install `xylax[vision]`.
 
-In the evaluation snippets, `model` stands for your own network; a comment gives the output shape the snippet expects.
-[`benchmark_datasets.py`](../examples/vision/benchmark_datasets.py) loads one batch from any release in this section:
-
-```bash
-python examples/vision/benchmark_datasets.py muses /data/muses --task panoptic --uncertainty --split val
-```
+[`benchmark_datasets.py`](../../examples/vision/benchmark_datasets.py) loads one batch from any release in this section.
+For MUSES, pass `muses` and the local release root, then select `--task panoptic --uncertainty --split val`.
 
 ### Cityscapes, ADE20K, KITTI Road and COCO panoptic
 
-Use the local source builders with the matching dense presets from [the catalog](presets.md#dense-vision). For example,
-with the original Cityscapes fine labels:
-
-```python
-import xylax
-from xylax.core import LoaderOptions
-from xylax.vision import VisionDenseSpec
-from xylax.vision.datasets import from_cityscapes
-
-bundle = xylax.load(
-    from_cityscapes("/data/cityscapes", split="train"),
-    VisionDenseSpec.from_preset("cityscapes_semantic"),
-    loader_options=LoaderOptions(global_batch_size=4, mode="train"),
-)
-```
+Use the local source builders with the matching dense presets from [the catalog](presets.md#dense-vision). For the
+original Cityscapes fine labels, pair `from_cityscapes(root, split="train")` with
+`VisionDenseSpec.from_preset("cityscapes_semantic")`. See
+[the target contracts](../concepts/vision.md#12-replayable-dense-targets).
 
 ### Real-IAD
 
@@ -266,25 +189,9 @@ manifests, training images are all normal and test images mix normal and defecti
     └── NG/HS/S1013/audiojack_1013_NG_HS_C2_<time>.jpg and .png (defect mask)
 ```
 
-```python
-import xylax
-from xylax.core import LoaderOptions
-from xylax.vision import VisionDenseSpec
-from xylax.vision.datasets import from_real_iad
-
-spec = VisionDenseSpec.from_preset("real_iad_anomaly")
-train = from_real_iad("/data/Real-IAD", category="audiojack", split="train")
-test = from_real_iad("/data/Real-IAD", category="audiojack", split="test")
-
-bundle = xylax.load(
-    train, spec, loader_options=LoaderOptions(global_batch_size=8, mode="train")
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        image = batch["image"]  # float32[8, 3, 1024, 1024]
-        defect = batch["semantic"]["target_index_map"]  # int16[8, 1024, 1024]
-        anomalous = batch["metadata"]["label"]  # int32[8], 1 for a defective image
-```
+Pair `from_real_iad(root, category="audiojack", split="train")` with `real_iad_anomaly`. Use `semantic.target_index_map`
+for the pixel mask and `metadata.label` for image-level anomaly detection. The
+[benchmark example](../../examples/vision/benchmark_datasets.py) also supports the test split.
 
 - **Targets:** `target_index_map` is `1` on defect pixels, `0` on normal pixels, and `-1` on padding. A normal image has
   an all-zero map, so it still supervises the background.
@@ -294,31 +201,12 @@ with bundle.iter_ready() as batches:
 - **Views of one part:** `batch["metadata"]["camera_id"]` is the camera (1–5). `source.get_record_metadata(index)` adds
   `object_id` and `anomaly_class`; group the five views by `object_id` for sample-level scores.
 
-Score each test image at the resolution of the archive you loaded:
+Score each test image at the resolution of the archive you loaded.
 
-```python
-import numpy as np
-from xylax.vision.host import restore_dense_scores
-
-bundle = xylax.load(
-    test,
-    spec,
-    loader_options=LoaderOptions(
-        global_batch_size=8, mode="eval", drop_remainder=False
-    ),
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        scores = np.asarray(model(batch["image"]))  # float[B, 1024, 1024] anomaly map
-        for row in np.flatnonzero(batch["padding_mask"]):  # skip padded rows
-            index = int(batch["global_record_index"][row])
-            geometry = {key: value[row] for key, value in batch["geometry"].items()}
-            score = restore_dense_scores(
-                scores[row][..., None], geometry, from_model_input=True
-            )[..., 0]
-            truth = spec.semantic.decode_mask(test[index], image_hw=score.shape)
-            view = test.get_record_metadata(index)  # label, object_id, camera_id
-```
+For each real row slice `geometry` at that row and use
+`restore_dense_scores(scores[..., None], geometry, from_model_input=True)[..., 0]`. Resolve the original source index
+via `global_record_index`. Decode its mask with `spec.semantic.decode_mask(record, image_hw=score.shape)` and retrieve
+object and camera IDs from the corresponding metadata.
 
 `truth` is the untouched ground truth (`uint8`, 1 on defects), so pixel metrics are computed without resizing a mask.
 
@@ -335,24 +223,8 @@ centers, with binary polyp masks ([dataset paper](https://doi.org/10.1038/s41597
     └── negativeOnly/seq1_neg/ ... seq23_neg/   # polyp-free frames, no masks
 ```
 
-```python
-import xylax
-from xylax.core import LoaderOptions
-from xylax.vision import VisionDenseSpec
-from xylax.vision.datasets import from_polypgen
-
-spec = VisionDenseSpec.from_preset("polypgen_semantic")
-train = from_polypgen("/data/PolypGen2021_MultiCenterData_v3", split="train")
-test = from_polypgen("/data/PolypGen2021_MultiCenterData_v3", split="test")
-
-bundle = xylax.load(
-    train, spec, loader_options=LoaderOptions(global_batch_size=16, mode="train")
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        image = batch["image"]  # float32[16, 3, 512, 512]
-        polyp = batch["semantic"]["target_index_map"]  # int16[16, 512, 512]
-```
+Load `from_polypgen(root, split="train")` with `polypgen_semantic`. Keep the author splits intact to avoid sequence
+leakage. Use `semantic.target_index_map` for compact masks.
 
 - **Split:** the release has no official split, so xylax holds out a center. `train` is the C1–C5 stills, positive
   sequences 1–15 and negative sequences 1–13; `test` is the C6 stills, positive sequences 16–23 and negative sequences
@@ -365,32 +237,10 @@ with bundle.iter_ready() as batches:
 - **Complete extraction:** the builder indexes the folders it finds, so a partial extraction gives a smaller split
   without an error. The release has 8,037 frames; compare that with `len(train) + len(test)`.
 
-Compare predictions with the original masks, per center or sequence:
+Compare predictions with the original masks, per center or sequence.
 
-```python
-import numpy as np
-from xylax.vision.host import restore_dense_scores
-
-bundle = xylax.load(
-    test,
-    spec,
-    loader_options=LoaderOptions(
-        global_batch_size=16, mode="eval", drop_remainder=False
-    ),
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        probabilities = np.asarray(model(batch["image"]))  # float[B, 512, 512]
-        for row in np.flatnonzero(batch["padding_mask"]):  # skip padded rows
-            index = int(batch["global_record_index"][row])
-            geometry = {key: value[row] for key, value in batch["geometry"].items()}
-            probability = restore_dense_scores(
-                probabilities[row][..., None], geometry, from_model_input=True
-            )[..., 0]
-            prediction = probability >= 0.5  # threshold after restoring
-            truth = spec.semantic.decode_mask(test[index], image_hw=prediction.shape)
-            group = test.get_record_metadata(index)["group"]  # "C6", "seq16", ...
-```
+For each non-padded row use its geometry with `restore_dense_scores` before thresholding, and use `global_record_index`
+to retrieve the original mask and metadata from the test split.
 
 ### ACDC
 
@@ -406,25 +256,8 @@ with bundle.iter_ready() as batches:
     └── <frame>_gt_invIds.png          # 1 where the image is too degraded to read
 ```
 
-```python
-import xylax
-from xylax.core import LoaderOptions
-from xylax.vision import VisionDenseSpec
-from xylax.vision.datasets import from_acdc
-
-spec = VisionDenseSpec.from_preset("acdc_semantic")
-train = from_acdc("/data/ACDC", split="train")  # all four conditions
-val = from_acdc("/data/ACDC", split="val", weather="night")  # one condition
-
-bundle = xylax.load(
-    train, spec, loader_options=LoaderOptions(global_batch_size=4, mode="train")
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        image = batch["image"]  # float32[4, 3, 768, 768]
-        classes = batch["semantic"]["target_index_map"]  # int16[4, 768, 768]
-        degraded = batch["uncertainty"]["map"] == 1  # bool[4, 768, 768]
-```
+Pair `from_acdc(root, split="train")` with `acdc_semantic` for all four conditions. Select
+`split="val", weather="night"` to evaluate one condition.
 
 - **Targets:** `target_index_map` holds train IDs 0–18, and `-1` on void pixels and padding.
 - **Invalid regions:** `uncertainty.map` is `1` where the adverse image is unreadable. Those pixels keep their semantic
@@ -436,31 +269,11 @@ with bundle.iter_ready() as batches:
   reference is another drive past the same place, so it is not aligned pixel for pixel.
 - **Complete extraction:** the builder indexes the frames it finds; check `len(source)` against the counts above.
 
-Predict at the original resolution. The same loop serves the test split, which only needs `rgb_anon/`:
+Predict at the original resolution. The same loop serves the test split, which only needs `rgb_anon/`.
 
-```python
-import numpy as np
-from xylax.vision.host import restore_dense_predictions
-
-bundle = xylax.load(
-    val,  # or from_acdc("/data/ACDC", split="test")
-    spec,
-    loader_options=LoaderOptions(
-        global_batch_size=4, mode="eval", drop_remainder=False
-    ),
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        logits = np.asarray(model(batch["image"]))  # float[B, 1088, 1920, 19]
-        for row in np.flatnonzero(batch["padding_mask"]):  # skip padded rows
-            index = int(batch["global_record_index"][row])
-            geometry = {key: value[row] for key, value in batch["geometry"].items()}
-            train_ids = restore_dense_predictions(
-                logits[row], geometry, from_model_input=True
-            )  # int32[1080, 1920], resized before the argmax
-            if batch["semantic"]["supervision_valid"][row]:  # False on test frames
-                truth = spec.semantic.decode_mask(val[index])  # uint8, void 255
-```
+For each real row pass its logits and sliced geometry to `restore_dense_predictions(..., from_model_input=True)` before
+scoring. The result is a 1080×1920 map of train IDs. Check `semantic.supervision_valid` before decoding the original
+mask, and ignore label 255.
 
 `np.take(xylax.vision.annotations.CITYSCAPES_LABEL_IDS, train_ids)` converts the prediction to Cityscapes label IDs for
 tools that expect them.
@@ -481,30 +294,9 @@ you need into one folder:
 └── gt_uncertainty/                 # uncertainty=True: gt_uncertainty_trainval.zip
 ```
 
-```python
-import xylax
-from xylax.core import LoaderOptions
-from xylax.core.filters import filter_by_metadata
-from xylax.vision import VisionDenseSpec
-from xylax.vision.datasets import from_muses
-
-spec = VisionDenseSpec.from_preset("muses_panoptic")
-train = from_muses("/data/muses", split="train", task="panoptic", uncertainty=True)
-val = from_muses("/data/muses", split="val", task="panoptic", uncertainty=True)
-
-bundle = xylax.load(
-    train,
-    spec,
-    pre_filter=filter_by_metadata(weather="fog"),  # optional: one condition
-    loader_options=LoaderOptions(global_batch_size=4, mode="train"),
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        image = batch["image"]  # float32[4, 3, 768, 768]
-        segment_ids = batch["panoptic"]["mask"]  # int32[4, 768, 768]
-        segments = batch["panoptic"]["segments"]  # category_ids, is_crowd, ...
-        certainty = batch["uncertainty"]["map"]  # uint8[4, 768, 768]
-```
+Use `from_muses(root, split="train", task="panoptic", uncertainty=True)` with `muses_panoptic`. Select one weather
+condition through `filter_by_metadata(weather="fog")`. Read `panoptic.mask` and `panoptic.segments` together with
+`uncertainty.map`.
 
 - **Tasks:** the panoptic `segments` table uses Cityscapes **label IDs** (things are 24–33). For semantic segmentation,
   call `from_muses(root, split=...)` with the `muses_semantic` preset: its `semantic.target_index_map` holds **train
@@ -519,34 +311,10 @@ with bundle.iter_ready() as batches:
   `path_to_radar`, `path_to_event_camera` and the other sensor files, relative to the release root; xylax does not read
   them.
 
-Restore predicted segment IDs, and the targets they are scored against, to the original 1080×1920 frame:
+Restore predicted segment IDs, and the targets they are scored against, to the original 1080×1920 frame.
 
-```python
-import numpy as np
-from xylax.vision.host import restore_dense_ids
-
-bundle = xylax.load(
-    val,
-    spec,
-    loader_options=LoaderOptions(
-        global_batch_size=4, mode="eval", drop_remainder=False
-    ),
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        predicted = np.asarray(model(batch["image"]))  # int[B, 1088, 1920] segment IDs
-        for row in np.flatnonzero(batch["padding_mask"]):  # skip padded rows
-            geometry = {key: value[row] for key, value in batch["geometry"].items()}
-            prediction = restore_dense_ids(
-                predicted[row], geometry, from_model_input=True
-            )
-            truth = restore_dense_ids(
-                batch["panoptic"]["mask"][row], geometry, from_model_input=True
-            )
-            certainty = restore_dense_ids(
-                batch["uncertainty"]["map"][row], geometry, from_model_input=True
-            )
-```
+For every non-padded row, apply `restore_dense_ids(..., geometry, from_model_input=True)` independently to the predicted
+IDs, `panoptic.mask` and `uncertainty.map`, using that row’s geometry.
 
 `restore_dense_ids` uses nearest-neighbor sampling, so it never invents a segment ID or an uncertainty level. The three
 restored maps are the inputs of the uncertainty-aware panoptic quality script in the
@@ -566,32 +334,8 @@ without importing WILDS or loading a pickle.
 └── images/rgb_img_<id>.png
 ```
 
-```python
-import xylax
-from xylax.core import LoaderOptions
-from xylax.vision import VisionClassificationSpec
-from xylax.vision.datasets import from_wild_time_fmow
-
-root = "/data/fmow_v1.1"
-spec = VisionClassificationSpec.from_preset("wilds:fmow")
-
-# Eval-Fix: train through 2015, tune on held-out images from those years,
-# then score each later year separately.
-train = from_wild_time_fmow(root, years=range(2002, 2016), split="train")
-heldout = from_wild_time_fmow(root, years=range(2002, 2016), split="heldout")
-test = {
-    year: from_wild_time_fmow(root, years=[year], split="all") for year in (2016, 2017)
-}
-
-bundle = xylax.load(
-    train, spec, loader_options=LoaderOptions(global_batch_size=64, mode="train")
-)
-with bundle.iter_ready() as batches:
-    for batch in batches:
-        image = batch["image"]  # float32[64, 3, 224, 224]
-        label = batch["label"]  # 62 classes
-        year = batch["metadata"]["year"]  # calendar year of each image
-```
+Use `from_wild_time_fmow` with the `wilds:fmow` preset. For Eval-Fix, select `years=range(2002, 2016)` for the training
+and held-out splits. Evaluate each later year separately with `split="all"`. Report accuracy by `metadata.year`.
 
 - **Partitions:** `train` and `heldout` are Wild-Time's disjoint partitions of each year, and `all` is their union
   (upstream modes 0, 1 and 2).
@@ -619,77 +363,30 @@ clip durations.
 
 `google/speech_commands` needs a loading script, so use the parquet copy `pollen-robotics/speech-commands-v0.02` (CC BY
 4.0, splits `train`, `validation`, `test`). Its `label` column holds the command word, which `class_to_index` maps to
-the 35 classes of the AST preset:
+the 35 classes of the AST preset.
 
-```python
-import xylax
-import xylax.acoustic  # noqa: F401
-from xylax.acoustic import AudioPreset
-from xylax.core import LoaderOptions
-from xylax.sources import from_hf
-
-from xylax.acoustic.presets import SPEECH_COMMANDS_35
-from xylax.core.filters import filter_by_metadata
-
-bundle = xylax.load(
-    from_hf(
-        "pollen-robotics/speech-commands-v0.02",
-        split="train",
-        class_to_index={word: index for index, word in enumerate(SPEECH_COMMANDS_35)},
-        metadata_columns={"word": "label", "speaker_id": "speaker_id"},
-    ),
-    AudioPreset.from_preset("ast_speechcommands_16k_1s_fbank128"),
-    pre_filter=filter_by_metadata(word_in=SPEECH_COMMANDS_35),
-    loader_options=LoaderOptions(global_batch_size=128, mode="train", seed=0),
-)
-```
+Map words with the index order of `SPEECH_COMMANDS_35`. Keep the original label in
+`metadata_columns={"word": "label", "speaker_id": "speaker_id"}` and apply
+`filter_by_metadata(word_in=SPEECH_COMMANDS_35)` before decoding. See
+[the speech loader](../../examples/acoustic/esc50_and_speech_commands.py).
 
 ### ESC-50 and UrbanSound8K folds
 
 Both datasets ship cross-validation folds instead of splits. On the Hub they are one `train` split with a `fold` column,
-so keep `fold` as metadata and select folds with a pre-filter, which reads only the metadata column:
+so keep `fold` as metadata and select folds with a pre-filter, which reads only the metadata column.
 
-```python
-import xylax
-import xylax.acoustic  # noqa: F401
-from xylax.acoustic import AudioPreset
-from xylax.core import LoaderOptions
-from xylax.core.filters import filter_by_metadata
-from xylax.sources import from_hf
-
-esc50 = from_hf(
-    "ashraq/esc50",
-    split="train",
-    columns={"label": "target"},
-    metadata_columns=["fold", "category"],
-)
-eval_fold = xylax.load(
-    esc50,
-    AudioPreset.from_preset("ast_esc50_16k_5s_fbank128"),
-    pre_filter=filter_by_metadata(fold=5),
-    loader_options=LoaderOptions(global_batch_size=32, mode="eval"),
-)
-```
+For ESC-50 project `target` to `label`, keep `fold` and `category` as metadata, and select the evaluation fold with
+`filter_by_metadata(fold=5)`. Use the `ast_esc50_16k_5s_fbank128` preset.
 
 With the original archives, `fold` becomes the split column of the CSV manifest. ESC-50 lists file names relative to
-`audio/` ([`esc50_and_speech_commands.py`](../examples/acoustic/esc50_and_speech_commands.py)):
+`audio/` ([`esc50_and_speech_commands.py`](../../examples/acoustic/esc50_and_speech_commands.py)).
 
-```python
-from xylax.sources import from_manifest
-
-esc50_fold5 = from_manifest(
-    "ESC-50-master/meta/esc50.csv",
-    base_dir="ESC-50-master/audio",
-    split_column="fold",
-    split="5",
-    columns={"path": "filename", "label": "target"},
-    metadata_columns=["category"],
-)
-```
+Use `split_column="fold", split="5"` with `columns={"path": "filename", "label": "target"}` and set `base_dir` to the
+audio directory. The [audio catalog](../../examples/acoustic/popular_datasets.py) implements both paths.
 
 UrbanSound8K stores clips as `audio/fold<N>/<slice_file_name>`, a path built from two CSV columns; the
-`urbansound8k_local` recipe in [`popular_datasets.py`](../examples/acoustic/popular_datasets.py) builds that column in
-Python and passes it to `from_columns`.
+`urbansound8k_local` recipe in [`popular_datasets.py`](../../examples/acoustic/popular_datasets.py) builds that column
+in Python and passes it to `from_columns`.
 
 ### AudioSet
 
@@ -706,8 +403,8 @@ integer label list in the 527-class ontology order:
 ### DCASE 2025 Task 1
 
 `xylax.acoustic.datasets.from_dcase2025(root, split="dev_train_25")` reads the manifest of the development set you
-extracted under `root`. [dcase2025.md](dcase2025.md) covers the manifest format, split safety, and per-device
-statistics.
+extracted under `root`. [dcase2025.md](../research/dcase2025.md) covers the manifest format, split safety, and
+per-device statistics.
 
 ## Text and multimodal benchmarks
 
@@ -719,122 +416,37 @@ statistics.
 | BIOMEDICA-15k   | `from_arrow(...)` / `from_manifest(...)` / `from_hf(...)`                               | `biomedclip_224`, 64 (multi-label)        | `vision,text` |
 
 Runnable offline demos live in
-[`examples/text/uk_lex_and_text_classification.py`](../examples/text/uk_lex_and_text_classification.py) and
-[`examples/multimodal/vision_text_benchmarks.py`](../examples/multimodal/vision_text_benchmarks.py).
+[`examples/text/uk_lex_and_text_classification.py`](../../examples/text/uk_lex_and_text_classification.py) and
+[`examples/multimodal/vision_text_benchmarks.py`](../../examples/multimodal/vision_text_benchmarks.py).
 
 ### UK-LEX (Zenodo 6355465)
 
 Download and extract UK-LEX from [Zenodo record 6355465](https://zenodo.org/records/6355465) (`uk-lex69.jsonl` or
 `uk-lex18.jsonl`, ~250 MB). `from_uk_lex` reads the release through lazy byte-offset
 `from_manifest(..., in_memory="auto")` so statute prose stays out of `metadata.arrow` and worker pickle size stays
-constant with document length:
+constant with document length.
 
-```python
-import xylax
-import xylax.text  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.text import TextSpec, from_uk_lex
-
-train_src = from_uk_lex("/data/uklex", split="train", subset="uk_lex69")
-eval_recent = from_uk_lex(
-    "/data/uklex", split="all", subset="uk_lex69", years=list(range(2010, 2019))
-)
-spec = TextSpec.from_preset("modernbert").replace(
-    max_length=8192,
-    train_truncation="random_window",
-    eval_truncation="head_tail",
-    label_mode="multi_label",
-    num_classes=69,
-)
-bundle = xylax.load(
-    train_src,
-    spec,
-    loader_options=LoaderOptions(global_batch_size=16, mode="train", seed=0),
-)
-```
+Select `from_uk_lex(root, split="train", subset="uk_lex69")` and configure 69 multi-label targets. To inspect recent
+documents use `split="all", years=list(range(2010, 2019))`. Keep that exploratory subset disjoint from any held-out
+evaluation. See [the text guide](../concepts/text.md).
 
 ### MM-IMDb 2.0 (IDKG) and MM-IMDb 1.0
 
 `from_mm_imdb` auto-detects both MM-IMDb 1.0 (`split.json` + `<id>.jpeg`/`<id>.json`) and MM-IMDb 2.0 IDKG
 (`imdbtrain.txt`/`imdbdev.txt`/`imdbtest.txt` + `<id>.jpg`/`<id>.json`). Use `split="val"` for the development split (it
-maps to upstream `"dev"` / `imdbdev.txt`):
+maps to upstream `"dev"` / `imdbdev.txt`).
 
-```python
-import xylax
-import xylax.multimodal  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.multimodal import VisionTextSpec, from_mm_imdb
-from xylax.text import TokenizerConfig
-
-source = from_mm_imdb("/data/mmimdb_v2", split="train", version="auto")
-base = VisionTextSpec.from_preset("multimodal_fusion_224")
-spec = base.replace(
-    text=base.text.replace(
-        tokenizer=TokenizerConfig.from_hf(
-            "answerdotai/ModernBERT-base",
-            revision="8949b909ec900327062f0ebf497f51aef5e6f0c8",
-        ),
-        multi_text_policy="random_train_first_eval",
-    ),
-    label_mode="multi_label",
-    num_classes=23,
-)
-bundle = xylax.load(
-    source,
-    spec,
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
-)
-```
+Configure `multimodal_fusion_224` with 23 multi-label targets and `multi_text_policy="random_train_first_eval"` on the
+text branch. Pin a tokenizer revision or provide a local tokenizer file as in
+[the fusion example](../../examples/multimodal/vision_text_benchmarks.py).
 
 ### ArxivCap-60k (96-class) and BIOMEDICA-15k (64-class)
 
 Curated scientific image+caption benchmarks load directly through `from_manifest`, `from_arrow`, or `from_hf` with
 `biomedclip_224`. Pass `columns=` on the leaf builder and an explicit scalar `metadata_columns=[...]` whenever extra
-prose columns (such as `abstract` or `ocr_text`) exist alongside the caption:
+prose columns (such as `abstract` or `ocr_text`) exist alongside the caption.
 
-```python
-import xylax
-import xylax.multimodal  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.multimodal import VisionTextSpec
-from xylax.sources import from_arrow, from_manifest
-
-# ArxivCap-60k: JSONL manifest + local figure images (96 arXiv categories)
-arxiv_source = from_manifest(
-    "/data/arxivcap60k/arxivcap.jsonl",
-    format="jsonl",
-    split="train",
-    split_column="split",
-    path_columns=("figure_path",),
-    base_dir="/data/arxivcap60k",
-    dataset_name="arxivcap",
-    columns={"image": "figure_path", "text": "caption", "label": "categories"},
-    class_to_index=ARXIV_96_CLASS_TO_INDEX,
-    metadata_columns=["year", "paper_id"],
-)
-arxiv_spec = VisionTextSpec.from_preset("biomedclip_224").replace(
-    labeled=True,
-    label_mode="multi_label",
-    num_classes=96,
-)
-
-# BIOMEDICA-15k: sharded uncompressed Arrow IPC (64 MeSH descriptors)
-bio_source = from_arrow(
-    "/data/biomedica15k/train-*.arrow",
-    dataset_name="biomedica",
-    split="train",
-    columns={"image": "image_path", "text": "caption_text", "label": "taxonomy_ids"},
-    metadata_columns=["year", "pmc_id"],
-)
-bio_spec = VisionTextSpec.from_preset("biomedclip_224").replace(
-    labeled=True,
-    label_mode="multi_label",
-    num_classes=64,
-)
-
-bundle = xylax.load(
-    arxiv_source,
-    arxiv_spec,
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
-)
-```
+For ArxivCap, map `figure_path`, `caption` and `categories` to image, text and label, and supply the 96-class mapping.
+Keep year and paper ID for split checks. For BIOMEDICA map `image_path`, `caption_text` and `taxonomy_ids` and keep year
+and PMC ID. Start from `biomedclip_224` with `labeled=True`, `label_mode="multi_label"` and 96 or 64 classes
+respectively. [Run both with generated records](../../examples/multimodal/vision_text_benchmarks.py).

@@ -99,6 +99,9 @@ dev = [
     "tokenizers>=0.22.2",
 ]
 
+[tool.uv.build-backend]
+wheel-exclude = ["EGM.md", "**/EGM.md"]
+
 [tool.uv]
 conflicts = [
     [{ extra = "golden" }, { extra = "wilds" }],

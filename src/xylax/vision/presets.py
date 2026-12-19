@@ -1,4 +1,4 @@
-"""Built-in vision data recipes. References and model-side contracts: docs/presets.md."""
+"""Built-in vision data recipes. See docs/reference/presets.md for model contracts."""
 
 from __future__ import annotations
 

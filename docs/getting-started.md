@@ -1,15 +1,38 @@
 # Getting Started
 
-This page explains how a xylax pipeline is put together, how to iterate it in a JAX training loop, and how to tune and
-debug it. Installation and a first example are in the [README](../README.md); the rest of the documentation is indexed
-in [docs/README.md](README.md).
-
-For xylax 2.0.0 on Python 3.11–3.13, install the base package from PyPI. The
-[installation guide](../README.md#installation) lists the optional extras for each modality.
+Run a complete epoch on three in-memory images. You need Python 3.11–3.13 and the vision extra for this example. The
+[installation guide](../README.md#installation) lists other modalities.
 
 ```bash
-pip install "xylax>=2,<3"
+pip install "xylax[vision]>=2,<3"
 ```
+
+```python
+import numpy as np
+import xylax
+from xylax.core import LoaderOptions
+from xylax.sources import wrap
+from xylax.vision import VisionClassificationSpec
+
+rng = np.random.default_rng(42)
+records = [
+    {"image": rng.integers(0, 256, (32, 32, 3), dtype=np.uint8), "label": i % 2}
+    for i in range(3)
+]
+source = wrap(records, fingerprint="three-images-seed42-v1")
+spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=2)
+options = LoaderOptions(global_batch_size=2, mode="eval", num_workers=0)
+bundle = xylax.load(source, spec, loader_options=options)
+
+with bundle.iter_ready() as batches:
+    first, last = batches
+assert first["image"].shape == (2, 3, 32, 32)
+assert first["image"].dtype == np.float32
+assert last["padding_mask"].tolist() == [True, False]
+```
+
+The final row is synthetic padding. Exclude it from both the loss numerator and the example count. Keep the same source,
+spec and options for the rest of this page. See the [tutorials](tutorials/index.md) for other modalities.
 
 ## The five pieces
 
@@ -20,10 +43,11 @@ source ──► spec (preset) ──► LoaderOptions ──► xylax.load(...)
 - **Source:** where records come from. Either a catalog URI with `split=` (`"hf:uoft-cs/cifar10"`, `"wilds:fmow"`,
   `"shift:front"`) for data xylax downloads, or a `RecordSource` built from files you provide: `xylax.sources` builders
   (`from_folder`, `from_manifest`, `from_hf`, ...) and dataset builders such as `from_cityscapes` or `from_dcase2025`.
-  Sources emit undecoded paths and bytes; see [sources.md](sources.md).
+  Sources emit undecoded paths and bytes; see [sources.md](how-to/sources.md).
 - **Spec:** what to do with each record. A frozen `PipelineSpec` dataclass, usually a built-in preset customized with
   `.replace(...)`: `VisionClassificationSpec`, `VisionDINOv2Spec`, `VisionDenseSpec`, `VisionPairedSegmentationSpec`,
-  `AudioPreset`, `TextSpec`, or `VisionTextSpec`. Specs hold no seed and no mode; see [presets.md](presets.md).
+  `AudioPreset`, `TextSpec`, or `VisionTextSpec`. Specs hold no seed and no mode; see
+  [presets.md](reference/presets.md).
 - **`LoaderOptions`:** how to run it: `global_batch_size`, `mode` (`"train"` or `"eval"`), `seed`, `num_workers`,
   `metadata_mode`, and buffer sizes.
 - **`xylax.load(source, spec, *, split=None, loader_options, ...)`** checks that the source has the keys the spec needs,
@@ -72,8 +96,8 @@ flowchart TD
 - **`DeviceStage`** is pure JAX: photometric ops, normalization, `RandomErasing`, Mixup/CutMix and label smoothing for
   vision; the STFT, mel, log, and normalization frontend, SpecAugment, and batch mixing for audio; optional
   `PrepareLabelsOp` (one-hot / label smoothing) for text; and merged `vision -> text -> PrepareLabelsOp` ops for
-  multimodal. The [vision](vision.md), [acoustic](acoustic.md), [text](text.md), and [multimodal](multimodal.md) guides
-  list the exact op order.
+  multimodal. The [vision](concepts/vision.md), [acoustic](concepts/acoustic.md), [text](concepts/text.md), and
+  [multimodal](concepts/multimodal.md) guides list the exact op order.
 
 What this buys you:
 
@@ -82,8 +106,8 @@ What this buys you:
   backend initialized.
 - **Determinism across topologies.** Host transforms seed a `PCG64` generator from
   `(run_seed, epoch, view, global_record_index, repetition_index, op_index)`, and device ops fold the same coordinates
-  into `bundle.run_key`. `num_workers=0`, worker processes, several GPUs, and a mid-epoch resume all produce the same
-  stream.
+  into `bundle.run_key`. `num_workers=0`, worker processes, and a mid-epoch resume preserve per-record draws. Batch
+  mixing also depends on the number of data shards unless you select `mixing_scope="global"`.
 - **No cross-device collectives in mixing.** With the default `mixing_scope="per_device"`, Mixup, CutMix, and the audio
   mixers `vmap` over `[D, B_local, ...]` and draw Beta samples with a fixed-step sampler, so they emit no cross-device
   HLO collectives under `NamedSharding`.
@@ -92,18 +116,18 @@ What this buys you:
 
 A `PipelineBundle` exposes:
 
-| Member                            | What it is                                                                                  |
-| :-------------------------------- | :------------------------------------------------------------------------------------------ |
-| `iter_host(epoch=None, ...)`      | NumPy batches straight from the host stage (`uint8` images, raw waveforms, `int32` tokens). |
-| `iter_device(sharding=None, ...)` | The same batches placed on device, before `device_transform`.                               |
-| `iter_ready(epoch=None, key=...)` | Device batches with `device_transform` applied: what a model consumes.                      |
-| `device_transform(batch, key)`    | The pure-JAX `DeviceStage`; call it inside your own `jax.jit` step.                         |
-| `run_key`                         | The device RNG root key derived from `LoaderOptions.seed`.                                  |
-| `cardinality`                     | Global batches per epoch.                                                                   |
-| `host_schema` / `device_schema`   | The batch `BatchSchema` before and after `device_transform`.                                |
-| `describe()`                      | A text summary of the source, host and device stages, schemas, and topology.                |
-| `mode`, `spec`, `topology`        | The resolved inputs.                                                                        |
-| `config`                          | The serializable `ExecutedConfig` (see [presets.md](presets.md#executed-configuration)).    |
+| Member                            | What it is                                                                                         |
+| :-------------------------------- | :------------------------------------------------------------------------------------------------- |
+| `iter_host(epoch=None, ...)`      | NumPy batches straight from the host stage (`uint8` images, raw waveforms, `int32` tokens).        |
+| `iter_device(sharding=None, ...)` | The same batches placed on device, before `device_transform`.                                      |
+| `iter_ready(epoch=None, key=...)` | Device batches with `device_transform` applied: what a model consumes.                             |
+| `device_transform(batch, key)`    | The pure-JAX `DeviceStage`; call it inside your own `jax.jit` step.                                |
+| `run_key`                         | The device RNG root key derived from `LoaderOptions.seed`.                                         |
+| `cardinality`                     | Global batches per epoch.                                                                          |
+| `host_schema` / `device_schema`   | The batch `BatchSchema` before and after `device_transform`.                                       |
+| `describe()`                      | A text summary of the source, host and device stages, schemas, and topology.                       |
+| `mode`, `spec`, `topology`        | The resolved inputs.                                                                               |
+| `config`                          | The serializable `ExecutedConfig` (see [presets.md](reference/presets.md#executed-configuration)). |
 
 All iterators are context managers. Every batch carries a boolean `padding_mask`: eval mode keeps every real example and
 pads the last batch, and `count_real_examples(batch)` from `xylax.core` counts the real rows.
@@ -113,36 +137,19 @@ jitted step, so the augmentations fuse with the model:
 
 ```python
 import jax
-
-import xylax
-import xylax.vision  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.sources import from_hf
-from xylax.vision import VisionClassificationSpec
+import jax.numpy as jnp
 
 
-def main() -> None:
-    bundle = xylax.load(
-        from_hf("uoft-cs/cifar10", split="train", columns={"image": "img"}),
-        VisionClassificationSpec.from_preset("cifar10").replace(num_classes=10),
-        loader_options=LoaderOptions(global_batch_size=128, mode="train", seed=0),
-    )
-
-    @jax.jit
-    def train_step(params, raw_batch, key):
-        batch = bundle.device_transform(raw_batch, key)
-        # forward and backward on batch["image"], batch["label"], batch["padding_mask"]
-        return params
-
-    params = {}
-    for epoch in range(2):
-        with bundle.iter_device(epoch=epoch) as batches:
-            for raw_batch in batches:
-                params = train_step(params, raw_batch, bundle.run_key)
+@jax.jit
+def channel_sum(raw, run_key):
+    ready = bundle.device_transform(raw, run_key)
+    mask = ready["padding_mask"][:, None, None, None]
+    return jnp.where(mask, ready["image"], 0).sum(axis=(0, 2, 3))
 
 
-if __name__ == "__main__":
-    main()
+with bundle.iter_device() as batches:
+    sums = [channel_sum(raw, bundle.run_key) for raw in batches]
+assert len(sums) == 2 and sums[0].shape == (3,)
 ```
 
 With `num_workers > 0` (the default is `4`), host transforms run in spawned Grain worker processes that re-import your
@@ -156,44 +163,31 @@ documentation omit the guard for brevity.
 `ReplayState` back resumes the stream at the next batch in $O(1)$:
 
 ```python
-import jax
-from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
-import numpy as np
+from xylax.core import ReplayState
 
-import xylax
-import xylax.vision  # noqa: F401
-from xylax.core import LoaderOptions, ReplayState
-from xylax.jax import topology_from_jax
-from xylax.sources import from_folder
-from xylax.vision import VisionClassificationSpec
 
-mesh = Mesh(np.array(jax.devices()), axis_names=("data",))
-sharding = NamedSharding(mesh, P("data"))
+def open_epoch(state=None):
+    return xylax.load_replay_epoch(
+        source, spec, loader_options=options, epoch=0, state=state
+    )
 
-saved_state: ReplayState | None = (
-    None  # or ReplayState.from_json(checkpoint["data_state"])
-)
-replay = xylax.load_replay_epoch(
-    from_folder("/data/imagenet", split="train"),
-    VisionClassificationSpec.from_preset("imagenet_a2").replace(
-        num_classes=1000, num_repeats=3
-    ),
-    loader_options=LoaderOptions(global_batch_size=256, mode="train", seed=17),
-    epoch=0,
-    state=saved_state,
-    topology=topology_from_jax(mesh, data_axis="data"),
-)
-bundle, state = replay.bundle, replay.state
-with bundle.iter_device(sharding=sharding) as batches:
-    for raw_batch in batches:
-        ...  # train step
-        state = state.with_next_batch(state.next_batch + 1)
-        # write state.to_json() atomically with the model and optimizer checkpoint
+
+epoch = open_epoch()
+with epoch.bundle.iter_ready() as batches:
+    next(batches)
+    saved = epoch.state.with_next_batch(1).to_json()
+    expected = next(batches)
+
+resumed = open_epoch(ReplayState.from_json(saved))
+with resumed.bundle.iter_ready() as batches:
+    actual = next(batches)
+np.testing.assert_array_equal(actual["image"], expected["image"])
+np.testing.assert_array_equal(actual["padding_mask"], expected["padding_mask"])
 ```
 
 [`equinox_training_loop.py`](../examples/vision/equinox_training_loop.py) is a complete Equinox loop that trains, stops
 mid-epoch, and resumes bit-identically. Replay requires a source with verified provenance; the state format is in
-[inventory.md](inventory.md#deterministic-epoch-replay).
+[inventory.md](how-to/inventory.md#deterministic-epoch-replay).
 
 ## Topology and sharding
 
@@ -226,18 +220,18 @@ single-device or 1-D data sharding on one host. `iter_ready()` takes the same op
   gives each worker `max(1, available_cpus // num_workers)` threads.
 - `iter_device()` / `iter_ready()` keep up to `prefetch` batches on device (default `2` when `num_workers > 0`). Pass
   `prefetch=1` for large DINOv2 or 1024 px batches to cap accelerator memory.
-- Sources are pickled once into each worker; see [sources.md](sources.md#workers-and-pytorch-datasets) for what cannot
-  be pickled.
+- Sources are pickled once into each worker; see [sources.md](how-to/sources.md#workers-and-pytorch-datasets) for what
+  cannot be pickled.
 
 ## Caching and metadata
 
 - **Caches:** `cache=CachePolicy(path, max_bytes=..., max_examples=...)` stores the deterministic prefix of the host
   pipeline (or the audio frontend output) as Arrow IPC on local disk, so later epochs and runs skip decoding. With
   `cutpoint="auto"` xylax picks the deepest stage that does not freeze random augmentations. See
-  [inventory.md](inventory.md#stage-typed-arrow-ipc-caches).
+  [inventory.md](how-to/inventory.md#stage-typed-arrow-ipc-caches).
 - **Metadata:** strings never reach the device. `LoaderOptions.metadata_mode` defaults to `"numeric_only"`, which keeps
   numeric metadata plus `row_id` and `view_id`. Join string metadata on the host with a `MetadataSidecar`, or inspect it
-  with `bundle.iter_host(metadata_mode="full")`; see [inventory.md](inventory.md#metadata-sidecars).
+  with `bundle.iter_host(metadata_mode="full")`; see [inventory.md](how-to/inventory.md#metadata-sidecars).
 - **Filtering:** `pre_filter=filter_by_metadata(fold=5)` (from `xylax.core.filters`) selects records by metadata before
   indexing, reading only the metadata columns. `global_record_index` then counts records of the filtered sequence.
 
@@ -255,19 +249,19 @@ single-device or 1-D data sharding on one host. `iter_ready()` takes the same op
 
 `import xylax` loads no JAX until a runtime function is first used. It re-exports:
 
-| Name                              | What it does                                                                                    |
-| :-------------------------------- | :---------------------------------------------------------------------------------------------- |
-| `load(...)`                       | Compile a source, spec, and `LoaderOptions` into a `PipelineBundle`.                            |
-| `load_inventory(...)`             | Load an admitted inventory (post-admission `pre_filter` is forbidden).                          |
-| `load_replay_epoch(...)`          | Build or resume a `ReplayEpoch` from a `ReplayState`.                                           |
-| `admit_inventory(...)`            | Verify assets by SHA-256 and write an atomic Arrow IPC snapshot ([inventory.md](inventory.md)). |
-| `open_inventory(...)`             | Open a verified snapshot without the original sources.                                          |
-| `compute_feature_stats(...)`      | Exact `float64` Welford statistics over an eval-mode bundle, optionally grouped by metadata.    |
-| `create_corruption_datasets(...)` | Corruption benchmark bundles for `"vision"` or `"acoustic"`.                                    |
-| `PipelineBundle` / `ReplayEpoch`  | The compiled pipeline and the replay result.                                                    |
-| `sources`                         | The `xylax.sources` builders ([sources.md](sources.md)).                                        |
-| `__version__`                     | The installed version.                                                                          |
+| Name                              | What it does                                                                                           |
+| :-------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| `load(...)`                       | Compile a source, spec, and `LoaderOptions` into a `PipelineBundle`.                                   |
+| `load_inventory(...)`             | Load an admitted inventory (post-admission `pre_filter` is forbidden).                                 |
+| `load_replay_epoch(...)`          | Build or resume a `ReplayEpoch` from a `ReplayState`.                                                  |
+| `admit_inventory(...)`            | Verify assets by SHA-256 and write an atomic Arrow IPC snapshot ([inventory.md](how-to/inventory.md)). |
+| `open_inventory(...)`             | Open a verified snapshot without the original sources.                                                 |
+| `compute_feature_stats(...)`      | Exact `float64` Welford statistics over an eval-mode bundle, optionally grouped by metadata.           |
+| `create_corruption_datasets(...)` | Corruption benchmark bundles for `"vision"` or `"acoustic"`.                                           |
+| `PipelineBundle` / `ReplayEpoch`  | The compiled pipeline and the replay result.                                                           |
+| `sources`                         | The `xylax.sources` builders ([sources.md](how-to/sources.md)).                                        |
+| `__version__`                     | The installed version.                                                                                 |
 
 Option and spec types (`LoaderOptions`, `TopologySpec`, `CachePolicy`, `MetadataFilter`, `MetadataSidecar`,
-`ReplayState`, ...) come from `xylax.core`, and `topology_from_jax` from `xylax.jax`. [api.md](api.md) maps every public
-module.
+`ReplayState`, ...) come from `xylax.core`, and `topology_from_jax` from `xylax.jax`. [api.md](reference/api/index.md)
+maps every public module.

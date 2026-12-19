@@ -8,8 +8,9 @@ Current pipeline support covers image classification, DINOv2 SSL, non-recorded p
 (`VisionPairedSegmentationSpec`), and one recorded-geometry dense spec (`VisionDenseSpec`) whose optional target
 families carry semantic and panoptic segmentation, instance boxes, tracks, 3D boxes and masks, depth, optical flow, and
 camera matrices through the same view. Shared offline inventory, Arrow IPC caching, and replay contracts live in
-[docs/inventory.md](inventory.md). Loading popular datasets is covered in [datasets.md](datasets.md), and the figures on
-this page come from the `plot_*.py` scripts in [`examples/vision/`](../examples/README.md#figures).
+[docs/how-to/inventory.md](../how-to/inventory.md). Loading popular datasets is covered in
+[datasets.md](../reference/datasets.md), and the figures on this page come from the `plot_*.py` scripts in
+[`examples/vision/`](../../examples/README.md#figures).
 
 ______________________________________________________________________
 
@@ -185,21 +186,23 @@ channel sample standard deviation over spatial pixels (RxRx1); constant channels
 
 To look at augmentations, set `normalize_image=False` and `permute_image=False` so device outputs stay `[0, 1]` NHWC
 images, and disable Mixup/CutMix (`mixup_alpha=0.0, cutmix_alpha=0.0`). This is how
-[`plot_augmentations.py`](../examples/vision/plot_augmentations.py) draws five training views of one photo per preset:
+[`plot_augmentations.py`](../../examples/vision/plot_augmentations.py) draws five training views of one photo per
+preset:
 
-![Five training views of one harbour photo under the imagenet_resnet, _default, TrivialAugmentWide, imagenet_a3, and wilds:rxrx1_strong presets](assets/vision-augmentations.jpg)
+![Five training views of one harbour photo under the imagenet_resnet, _default, TrivialAugmentWide, imagenet_a3, and wilds:rxrx1_strong presets](../assets/vision-augmentations.jpg)
 
 DINOv2 emits two global and eight local crops per image, each with its own photometric draw:
 
-![DINOv2 global and local crops of one photo](assets/vision-dinov2-crops.jpg)
+![DINOv2 global and local crops of one photo](../assets/vision-dinov2-crops.jpg)
 
 ______________________________________________________________________
 
 ## 4. How to choose a preset
 
-Import `xylax.vision` to register the [vision catalog](presets.md#classification-and-image-encoders) and its two aliases
-(`cifar10 -> cifar`, `imagenet -> _default`). Customize any preset with `Spec.from_preset(...).replace(...)` and record
-`spec.preset_hash()` (`xylax.preset.v1:` SHA-256) in experiment metadata:
+Import `xylax.vision` to register the [vision catalog](../reference/presets.md#classification-and-image-encoders) and
+its two aliases (`cifar10 -> cifar`, `imagenet -> _default`). Customize any preset with
+`Spec.from_preset(...).replace(...)` and record `spec.preset_hash()` (`xylax.preset.v1:` SHA-256) in experiment
+metadata:
 
 | Use case                                   | Preset & Spec Class                                                                                             |
 | :----------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
@@ -225,7 +228,7 @@ When adapting presets to another dataset:
   family, so they load images and geometry only. Add the dataset's label contract as one or more families, such as
   `.replace(semantic=SemanticTargetConfig(class_values=...))` ([§15](#15-generic-segmentation-augmentation-presets)).
 
-See [docs/presets.md](presets.md) for the complete table of all 40 vision presets and defaults.
+See [docs/reference/presets.md](../reference/presets.md) for the complete table of all 40 vision presets and defaults.
 
 ______________________________________________________________________
 
@@ -235,24 +238,24 @@ ______________________________________________________________________
 example to extract embeddings with a pretrained model or to make pseudo-labels:
 
 ```python
+import numpy as np
 import xylax
-from xylax.core.specs import LoaderOptions
-from xylax.sources import from_folder
-from xylax.vision.specs import VisionClassificationSpec
+from xylax.core import LoaderOptions
+from xylax.sources import wrap
+from xylax.vision import VisionClassificationSpec
 
 spec = VisionClassificationSpec.from_preset("imagenet_resnet").replace(labeled=False)
+source = wrap([{"image": np.full((224, 224, 3), 127, dtype=np.uint8)}])
 bundle = xylax.load(
-    from_folder("images/", layout="unlabeled"),
+    source,
     spec,
-    loader_options=LoaderOptions(
-        global_batch_size=256, mode="eval", drop_remainder=False
-    ),
+    loader_options=LoaderOptions(global_batch_size=2, mode="eval", num_workers=0),
 )
 with bundle.iter_ready() as batches:
-    for batch in batches:
-        embeddings = model(batch["image"])  # your model
-        keep = batch["padding_mask"]  # False on the final batch's padding rows
-        record_ids = batch["global_record_index"][keep]
+    batch = next(batches)
+    keep = batch["padding_mask"]
+    record_ids = batch["global_record_index"][keep]
+    assert record_ids.tolist() == [0]
 ```
 
 With `labeled=False`, the spec requires only `image` or `path`, strips a `label` the source carries (so labelled sources
@@ -269,39 +272,11 @@ Install `xylax[vision,wilds]` and import `xylax.vision`. WILDS sources (`wilds:`
 tables strictly in the **main process** (`xylax.vision.host.sources.wilds`) so spawned Grain workers never import
 `torch` or `wilds`. A dataset exposing on-disk image paths raises `FileNotFoundError` for a missing image file and
 `ValueError` for a missing `metadata_array` or required `y_array`; only datasets exposing no on-disk paths are decoded
-into in-memory `uint8` arrays:
+into in-memory `uint8` arrays.
 
-```python
-from pathlib import Path
-
-import xylax
-import xylax.vision
-from xylax.core import CachePolicy, LoaderOptions
-from xylax.vision import VisionClassificationSpec
-
-local_ssd = Path("/local_ssd/xylax")
-wilds_ds = "wilds:fmow?split_scheme=time_after_2016&download=true"
-spec = VisionClassificationSpec.from_preset("wilds:fmow").replace(num_classes=62)
-
-bundle = xylax.load(
-    wilds_ds,
-    spec,
-    split="train",
-    loader_options=LoaderOptions(
-        global_batch_size=32,
-        mode="train",
-        seed=0,
-        metadata_mode="numeric_only",
-    ),
-    data_dir=local_ssd / "sources",
-    cache=CachePolicy(
-        local_ssd / "cache/fmow-train-224",
-        cutpoint="auto",  # wilds:fmow has deterministic host stages -> caches compact uint8 at "host_ready"
-        max_bytes=64 * 1024**3,
-        max_examples=200_000,
-    ),
-)
-```
+For a complete cached training stream, follow [vision/wilds_fmow.py](../../examples/vision/wilds_fmow.py). Create the
+cache parent directory first and set `--local-ssd` to a writable filesystem. The preset has deterministic host stages,
+so `cutpoint="auto"` can cache `uint8` records at `host_ready`.
 
 Supported WILDS datasets are image classification only: `camelyon17`, `fmow`, `iwildcam`, and `rxrx1`. Separate query
 options with `&`; unknown, duplicate, or empty options raise `ValueError`.
@@ -327,43 +302,30 @@ extras listed for each prefix:
 
 | URI                                 | Extras                                          | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | :---------------------------------- | :---------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hf:<repo>`, `tfds:<name>`          | `[vision,hf]`, `[vision,tfds]`                  | Modality-neutral catalogs; see [sources.md](sources.md#from_hf).                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `hf:<repo>`, `tfds:<name>`          | `[vision,hf]`, `[vision,tfds]`                  | Modality-neutral catalogs; see [sources.md](../how-to/sources.md#from_hf).                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `zenodo:<record_id>?file=<archive>` | `[vision]`                                      | `record_id` is a positive integer and `file` (the only option, required) is the archive basename in that record (`load_zenodo_imagefolder_splits(record_id, splits, archive=...)` in Python). The zip or tar archive must be an ImageFolder: `<split>/<class>/<image>` at the top level or under one top-level directory; files directly under a split directory are ignored. Labels index the sorted union of class folder names across splits. Checksums are verified when the record declares one (`md5` or `<algorithm>:<hex>`). |
-| `shift:<view>[?option=...]`         | `[vision]` (`[vision,hf]` with `download=true`) | SHIFT driving frames read in place from the Hub archives, one family input per annotation; see [datasets.md](datasets.md#driving-scenes-shift).                                                                                                                                                                                                                                                                                                                                                                                      |
+| `shift:<view>[?option=...]`         | `[vision]` (`[vision,hf]` with `download=true`) | SHIFT driving frames read in place from the Hub archives, one family input per annotation; see [datasets.md](../reference/datasets.md#driving-scenes-shift).                                                                                                                                                                                                                                                                                                                                                                         |
 | `wilds:<dataset>[?option=...]`      | `[vision,wilds]`                                | See the option table above.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Catalog URIs never rename columns. When a dataset's columns differ from the spec's input keys, build the source in
 Python and pass it to `xylax.load` with `split=None`. For example, CIFAR-10 on the Hugging Face Hub names its image
-column `img`:
+column `img`.
 
-```python
-import xylax
-import xylax.sources
-import xylax.vision  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.vision import VisionClassificationSpec
-
-cifar_test = xylax.sources.from_hf(
-    "uoft-cs/cifar10", split="test", columns={"image": "img"}
-)
-bundle = xylax.load(
-    cifar_test,
-    VisionClassificationSpec.from_preset("cifar10").replace(num_classes=10),
-    loader_options=LoaderOptions(global_batch_size=256, mode="eval"),
-)
-```
+Use `split="test"` on the CIFAR-10 source, then `mode="eval"` on the loader. The Hub builder maps `img` to `image`. See
+[vision/create_minic_corruptions.py](../../examples/vision/create_minic_corruptions.py) for an end-to-end evaluation
+example.
 
 `xylax.sources.project(source, columns={...})` renames columns on any existing `RecordSource`, and `from_folder`,
 `from_manifest`, `from_records`, `from_columns`, `from_arrow_table`, `from_arrow`, `from_tfds`, and `wrap` build sources
 from local folders, CSV/TSV/JSONL manifests, in-memory data, Arrow IPC shards, prepared TFDS splits, or any indexable
-object (see [docs/sources.md](sources.md)). Sources emit undecoded payloads (paths, bytes, or `{bytes, path}` mappings);
-the spec's `DecodeVisionImage` decodes them in `host_preprocess`. When `image` is absent it decodes a top-level `path`
-instead, and it always moves `path` into `metadata["path"]` / `metadata["filename"]` (unless already set).
-`VisionPairedSegmentationSpec` decodes `mask` with `mask_dtype="auto"` (8-/16-bit grayscale PNG following the IHDR bit
-depth, or materialized `bool`/`uint8`/`uint16`/`int16`/`int32`/`int64` arrays). On `VisionDenseSpec`, each target family
-decodes its own annotation payloads while `ValidateDenseSample` validates them: the `semantic` family decodes `mask`
-with its `mask_dtype` (default `"auto"`), and the `panoptic` family decodes `panoptic_mask` as `"panoptic"` (COCO
-RGB/RGBA PNG as `R + 256*G + 65536*B`, or grayscale ids, into `int64`).
+object (see [docs/how-to/sources.md](../how-to/sources.md)). Sources emit undecoded payloads (paths, bytes, or
+`{bytes, path}` mappings); the spec's `DecodeVisionImage` decodes them in `host_preprocess`. When `image` is absent it
+decodes a top-level `path` instead, and it always moves `path` into `metadata["path"]` / `metadata["filename"]` (unless
+already set). `VisionPairedSegmentationSpec` decodes `mask` with `mask_dtype="auto"` (8-/16-bit grayscale PNG following
+the IHDR bit depth, or materialized `bool`/`uint8`/`uint16`/`int16`/`int32`/`int64` arrays). On `VisionDenseSpec`, each
+target family decodes its own annotation payloads while `ValidateDenseSample` validates them: the `semantic` family
+decodes `mask` with its `mask_dtype` (default `"auto"`), and the `panoptic` family decodes `panoptic_mask` as
+`"panoptic"` (COCO RGB/RGBA PNG as `R + 256*G + 65536*B`, or grayscale ids, into `int64`).
 
 For remote/downloaded sources, `data_dir` is a cache root namespaced under `hf/`, `wilds/`, `zenodo/`, `shift/`, and
 `tfds/` (default `~/.cache/xylax`).
@@ -418,9 +380,9 @@ ______________________________________________________________________
 ## 8. Metadata modes for JAX
 
 `LoaderOptions.metadata_mode` (`"numeric_only"` by default, `"none"`, or host-only `"full"`) and `MetadataSidecar` joins
-are shared with acoustic pipelines and described in [inventory.md](inventory.md#metadata-sidecars). For vision,
-`view_id` is reserved in record metadata: it always comes from `PipelinePlan.view_descriptors`, so a record carrying a
-`view_id` key raises `ValueError` under `metadata_mode="numeric_only"`.
+are shared with acoustic pipelines and described in [inventory.md](../how-to/inventory.md#metadata-sidecars). For
+vision, `view_id` is reserved in record metadata: it always comes from `PipelinePlan.view_descriptors`, so a record
+carrying a `view_id` key raises `ValueError` under `metadata_mode="numeric_only"`.
 
 ______________________________________________________________________
 
@@ -428,7 +390,8 @@ ______________________________________________________________________
 
 - `tests/test_golden_poisson.py` provides **3 golden tests** comparing pure-NumPy `np.float64`
   `xylax.vision.host.poisson.seamless_clone` against pinned `opencv-python-headless==5.0.0.93`
-  `cv2.seamlessClone(NORMAL_CLONE)` (part of the 30-test golden suite in [docs/golden_tests.md](golden_tests.md)).
+  `cv2.seamlessClone(NORMAL_CLONE)` (part of the 30-test golden suite in
+  [docs/dev/golden-tests.md](../dev/golden-tests.md)).
 - `tests/test_vision_preset_contracts.py` pins all vision preset hashes and exercises classification and SSL contracts.
   `tests/test_dense_dataset_presets.py` loads official-format segmentation fixtures through the public source builders.
 - `tests/test_dense_numerical_parity.py` pins `VisionDenseSpec` semantic and panoptic batches (images, geometry records,
@@ -447,6 +410,9 @@ registered descriptor version to **`2.0.0`** in v2.0. `get_corruption_descriptor
 plain-Python `CorruptionDescriptor`; `list_corruption_descriptors()` lists all descriptors in stable order.
 
 ```python
+import numpy as np
+
+decoded_rgb_uint8 = np.full((32, 32, 3), 127, dtype=np.uint8)
 from xylax.vision.host.corruptions import apply_corruption
 
 shifted = apply_corruption(
@@ -456,6 +422,7 @@ shifted = apply_corruption(
     severity=3,
     seed=(123, 456),  # int, tuple/sequence of ints, ndarray, or SeedSequence -> PCG64
 )
+assert shifted.shape == decoded_rgb_uint8.shape
 ```
 
 - **Five standard version-`2.0.0` operators** (`uint8` RGB HWC -> `uint8` RGB HWC): `gaussian_blur` (`sigma` 0.5, 1.0,
@@ -465,10 +432,10 @@ shifted = apply_corruption(
 - **Four Mini-C family operators** (`blur`, `noise`, `digital`, `weather` at version `2.0.0`) remain available directly
   via `apply_minic_corruption` and through `create_minic_datasets`.
 
-[`plot_corruptions.py`](../examples/vision/plot_corruptions.py) renders every standard and Mini-C operator at severities
-1–5:
+[`plot_corruptions.py`](../../examples/vision/plot_corruptions.py) renders every standard and Mini-C operator at
+severities 1–5:
 
-![Standard and Mini-C image corruptions of one harbour photo at severities 1 to 5](assets/vision-corruptions.jpg)
+![Standard and Mini-C image corruptions of one harbour photo at severities 1 to 5](../assets/vision-corruptions.jpg)
 
 `xylax.vision.minic.create_minic_datasets` (also dispatched via `xylax.create_corruption_datasets("vision", ...)`)
 returns a `PipelineBundle` for a single string or `list[PipelineBundle]` for a sequence. It prepends the corruption to
@@ -478,27 +445,11 @@ stochastic crops, RA/TA, and device normalization. In `mode="eval"` the corrupti
 not the original image. Each bundle records `corruption`, `corruption_version`, `corruption_identity`,
 `corruption_identity_hash`, `severity`, and `corruption_domain` in view descriptors and metadata. Every per-corruption
 `load()` shares one corruption-independent base `cache: CachePolicy`: `cutpoint="auto"` resolves to
-`"host_preprocessed"`, and an explicit `"host_ready"` or `"device_frontend"` raises `ValueError`:
+`"host_preprocessed"`, and an explicit `"host_ready"` or `"device_frontend"` raises `ValueError`.
 
-```python
-import xylax.sources
-import xylax.vision
-from xylax.core import LoaderOptions
-from xylax.vision import VisionClassificationSpec
-from xylax.vision.minic import create_minic_datasets
-
-spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=10)
-cifar_test = xylax.sources.from_hf(
-    "uoft-cs/cifar10", split="test", columns={"image": "img"}
-)
-bundles = create_minic_datasets(
-    cifar_test,
-    spec,
-    corruption_types=["gaussian_noise", "jpeg_compression", "blur"],
-    severity=3,
-    loader_options=LoaderOptions(global_batch_size=128, mode="eval", seed=0),
-)
-```
+The [Mini-C example](../../examples/vision/create_minic_corruptions.py) builds one bundle per corruption. Set
+`corruption_types=["gaussian_noise", "jpeg_compression", "blur"]` to mix individual methods and families at the same
+severity.
 
 ### Continuous strength, episodes, and scene inputs
 
@@ -507,6 +458,8 @@ integers match severity rows, intermediate values interpolate via `linear`, `log
 `resolve_parameters(name, version, strength)` returns the float32-rounded parameters without rendering:
 
 ```python
+frame_uint8 = np.random.default_rng(42).integers(0, 256, (96, 160, 3), dtype=np.uint8)
+frame_index, episode_index = 0, 1
 from xylax.vision.host.corruptions import Horizon, apply_corruption_at
 
 result = apply_corruption_at(
@@ -516,7 +469,7 @@ result = apply_corruption_at(
     strength=2.4,
     seed=(frame_index, 7),
     episode_seed=(episode_index, 7),
-    horizon=Horizon(612.0, 640.0, camera_height_m=2.0, focal_length_px=1365.4),
+    horizon=Horizon(46.0, 48.0, camera_height_m=2.0, focal_length_px=1365.4),
 )
 result.image  # uint8, same shape
 result.record.to_dict()  # resolved parameters, mode, inputs, episode_seed source
@@ -556,17 +509,17 @@ other six use `"absolute_pixels"` and have no reference width:
 The same script sweeps each condition through strengths 1–5 with `apply_corruption_at` (passing a `Horizon` to
 `sun_glitter`) and stacks haze, rain, and lens droplets with `apply_corruption_stack`:
 
-![Scene condition corruptions of one harbour photo at strengths 1 to 5, plus a haze, rain, and lens droplet stack](assets/vision-conditions.jpg)
+![Scene condition corruptions of one harbour photo at strengths 1 to 5, plus a haze, rain, and lens droplet stack](../assets/vision-conditions.jpg)
 
-[`maritime_conditions.py`](../examples/vision/maritime_conditions.py) drifts a condition over an episode of frames and
-records each frame's parameters.
+[`maritime_conditions.py`](../../examples/vision/maritime_conditions.py) drifts a condition over an episode of frames
+and records each frame's parameters.
 
 ______________________________________________________________________
 
 ## 11. Vision/acoustic parity guarantees
 
-See the shared parity contract table in [docs/acoustic.md](acoustic.md#9-visionacoustic-parity-guarantees); the default
-suite enforces it, and `tests/test_cross_modal_parity.py` runs the shared contracts side by side.
+See the shared parity contract table in [docs/concepts/acoustic.md](acoustic.md#9-visionacoustic-parity-guarantees); the
+default suite enforces it, and `tests/test_cross_modal_parity.py` runs the shared contracts side by side.
 
 ______________________________________________________________________
 
@@ -762,7 +715,8 @@ Direct host helpers in `xylax.vision.host.geometry`:
 `UncertaintyTargetConfig(levels=...)` nearest-resamples an optional `uncertainty_mask` independently of semantic and
 panoptic validity. The batch has `uncertainty.map: uint8[B,H,W]` and `uncertainty.available: bool[B]`. Use
 `restore_dense_ids(ids_hw, record)` for integer labels, uncertainty levels, and panoptic segment IDs; it removes padding
-and uses nearest-neighbor sampling throughout. See [the dataset examples](datasets.md#local-benchmark-releases).
+and uses nearest-neighbor sampling throughout. See
+[the dataset examples](../reference/datasets.md#local-benchmark-releases).
 
 `restore_dense_scores(scores, record, *, from_model_input=False)` and
 `restore_dense_predictions(logits, record, *, from_model_input=False)` run on the main host process using OpenCV
@@ -787,18 +741,11 @@ The geometric families have their own inverses:
   the original one.
 
 All six live in `xylax.vision.host.geometry` and are re-exported from `xylax.vision.host`. Slice one row's record out of
-a host batch to restore it:
+a host batch to restore it.
 
-```python
-import numpy as np
-
-from xylax.vision.host import restore_boxes, restore_dense_predictions
-
-record = {key: np.asarray(value[row]) for key, value in batch["geometry"].items()}
-labels = restore_dense_predictions(logits[row], record)  # int32 [H0, W0]
-valid = batch["instances"]["valid_mask"][row]
-boxes = restore_boxes(batch["instances"]["boxes"][row][valid], record)
-```
+For each real row, slice every leaf of `batch["geometry"]` at that row and call
+`restore_dense_predictions(logits[row], record)`. Pass only boxes selected by `batch["instances"]["valid_mask"]` to
+`restore_boxes`. See [vision/shift_multitask.py](../../examples/vision/shift_multitask.py) for a complete round trip.
 
 ______________________________________________________________________
 
@@ -830,63 +777,25 @@ ______________________________________________________________________
 
 ## 14. Loading local LaRS archives
 
-[`examples/vision/lars_local_inventory.py`](../examples/vision/lars_local_inventory.py) admits one LaRS v1.0.0 split
+[`examples/vision/lars_local_inventory.py`](../../examples/vision/lars_local_inventory.py) admits one LaRS v1.0.0 split
 into an Arrow IPC snapshot (`xylax.inventory.v1`), writes `metadata.jsonl`, `source.json`, and `executed_config.json`,
-and inspects the first `PipelineBundle` batch:
+and inspects the first `PipelineBundle` batch. The [archive tests](../../tests/test_lars_local_example.py) demonstrate
+both label types using tiny local ZIP files on CPU.
 
-```bash
-uv run python examples/vision/lars_local_inventory.py \
-  --images-archive ~/Downloads/lars_v1.0.0_images.zip \
-  --annotations-archive ~/Downloads/lars_v1.0.0_annotations.zip \
-  --split val --limit 4 --labels semantic --preset segmentation_a2 \
-  --output-dir /tmp/lars-val-semantic
+1. Pass the original images and annotations ZIP files as `--images-archive` and `--annotations-archive`. Inspect a
+   subset with `--split val --limit 4 --preset segmentation_a2`.
+1. Run once with `--labels semantic` and once with `--labels panoptic`. Use a separate `--output-dir` for each. To
+   compare the same five training examples as in the figure, use `--split train --limit 5 --sample-seed 2025` for both
+   runs.
+1. Open each generated `snapshot/` with `xylax.open_inventory`. The semantic rows contain `mask`. Panoptic rows contain
+   `panoptic_mask` and `segments["segment_ids"]`. Compare the first rows with the same source ID and close both
+   inventories after use.
+1. To compare A1/A2/A3 views, install Matplotlib and pass the two output directories as `--semantic-inventory` and
+   `--panoptic-inventory` to
+   [`lars_segmentation_presets_plot.py`](../../examples/vision/lars_segmentation_presets_plot.py). Set `--output` to a
+   new PNG file.
 
-uv run python examples/vision/lars_local_inventory.py \
-  --images-archive ~/Downloads/lars_v1.0.0_images.zip \
-  --annotations-archive ~/Downloads/lars_v1.0.0_annotations.zip \
-  --split val --limit 4 --labels panoptic --preset segmentation_a2 \
-  --output-dir /tmp/lars-val-panoptic
-```
-
-Inspect admitted records directly (remember `AdmittedInventory` implements `RecordSource`):
-
-```python
-from pathlib import Path
-import xylax
-
-semantic = xylax.open_inventory(Path("/tmp/lars-val-semantic") / "snapshot")
-panoptic = xylax.open_inventory(Path("/tmp/lars-val-panoptic") / "snapshot")
-with semantic, panoptic:
-    semantic_row = semantic[0]
-    panoptic_row = panoptic[0]
-    print(semantic_row["image"].shape, semantic_row["mask"].shape)
-    print(panoptic_row["image"].shape, panoptic_row["panoptic_mask"].shape)
-    print(panoptic_row["segments"]["segment_ids"])
-```
-
-Compare A1/A2/A3 semantic and panoptic views with
-[`examples/vision/lars_segmentation_presets_plot.py`](../examples/vision/lars_segmentation_presets_plot.py):
-
-```bash
-uv run python examples/vision/lars_local_inventory.py \
-  --images-archive ~/Downloads/lars_v1.0.0_images.zip \
-  --annotations-archive ~/Downloads/lars_v1.0.0_annotations.zip \
-  --split train --limit 5 --sample-seed 2025 --labels semantic \
-  --output-dir /tmp/lars-five-semantic
-
-uv run python examples/vision/lars_local_inventory.py \
-  --images-archive ~/Downloads/lars_v1.0.0_images.zip \
-  --annotations-archive ~/Downloads/lars_v1.0.0_annotations.zip \
-  --split train --limit 5 --sample-seed 2025 --labels panoptic \
-  --output-dir /tmp/lars-five-panoptic
-
-uv run --with matplotlib python examples/vision/lars_segmentation_presets_plot.py \
-  --semantic-inventory /tmp/lars-five-semantic \
-  --panoptic-inventory /tmp/lars-five-panoptic \
-  --output /tmp/lars-five-presets.png
-```
-
-![Five seeded random LaRS samples with A1, A2, and A3 RGB views and their semantic and panoptic labels](assets/lars-five-segmentation-presets.png)
+![Five seeded random LaRS samples with A1, A2, and A3 RGB views and their semantic and panoptic labels](../assets/lars-five-segmentation-presets.png)
 
 ______________________________________________________________________
 
@@ -902,11 +811,11 @@ size 16, 1,024-pixel longer-side eval cap, and ImageNet normalization:
 | `segmentation_a2` | Medium   | Uniform `[0.5, 2.0]`  | Enabled (`p=0.5`, brightness `32/255`, contrast/sat `0.5`, hue `0.05`) |
 | `segmentation_a1` | High     | Uniform `[0.1, 2.0]`  | Enabled (`p=0.5`, brightness `32/255`, contrast/sat `0.5`, hue `0.05`) |
 
-[`plot_segmentation.py`](../examples/vision/plot_segmentation.py) shows paired training views under each preset, with
+[`plot_segmentation.py`](../../examples/vision/plot_segmentation.py) shows paired training views under each preset, with
 semantic labels and the panoptic segments of a `panoptic` family added to `segmentation_a3` (unlabelled pixels outside
 the original image are black):
 
-![Paired image and label views of one harbour scene under segmentation_a3, a2, a1, and a panoptic spec](assets/vision-segmentation.jpg)
+![Paired image and label views of one harbour scene under segmentation_a3, a2, a1, and a panoptic spec](../assets/vision-segmentation.jpg)
 
 Specialize a preset by adding the dataset's target families with `.replace(...)`; the geometry and photometric recipe
 stay as they are:
@@ -931,8 +840,9 @@ panoptic_spec = base.replace(
 )
 ```
 
-[`shift_multitask.py`](../examples/vision/shift_multitask.py) specializes `segmentation_a2` with the semantic, instance,
-depth, flow, and camera families at once for SHIFT ([datasets.md](datasets.md#driving-scenes-shift)).
+[`shift_multitask.py`](../../examples/vision/shift_multitask.py) specializes `segmentation_a2` with the semantic,
+instance, depth, flow, and camera families at once for SHIFT
+([datasets.md](../reference/datasets.md#driving-scenes-shift)).
 
 ______________________________________________________________________
 
@@ -943,6 +853,14 @@ seeds) pastes annotated object crops — or depth-matched null background pastes
 updates dense class and instance maps offline:
 
 ```python
+import numpy as np
+
+crop_rgb_uint8 = np.full((30, 40, 3), 170, dtype=np.uint8)
+crop_mask = np.ones((30, 40), dtype=bool)
+source_frame_uint8 = frame_uint8
+class_map = np.zeros(frame_uint8.shape[:2], dtype=np.uint8)
+instance_ids = np.zeros_like(class_map, dtype=np.int32)
+water_map = np.ones_like(class_map, dtype=bool)
 from xylax.vision.host.colorspace import estimate_illuminant
 from xylax.vision.host.compositing import (
     BlendingRule,
@@ -958,7 +876,7 @@ boat = Instance(
     class_id=3,  # None makes a null paste
     source_id="frame_0412/instance_7",
     anchor_row_fraction=0.71,
-    source_horizon_offset_px=88.0,
+    source_horizon_offset_px=20.0,
     has_context=True,
     source_illuminant=tuple(
         float(v) for v in estimate_illuminant(source_frame_uint8 / 255.0)
@@ -974,7 +892,7 @@ result = composite_instances(
     ),
     blending=BlendingRule(mix=(("hard", 1.0), ("soft_edge", 1.0), ("harmonized", 2.0))),
     seed=(frame_index, 3),
-    horizon=Horizon(612.0, 640.0),
+    horizon=Horizon(46.0, 48.0),
     instance_map=instance_ids,
     valid=None,
 )

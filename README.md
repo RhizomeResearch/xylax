@@ -56,35 +56,32 @@ A pipeline combines a **source** (a catalog URI or a Python builder such as `xyl
 `xylax.load` compiles them into a `PipelineBundle` whose iterators yield JAX batches:
 
 ```python
+import numpy as np
 import xylax
-import xylax.vision  # registers vision presets and URI source loaders
 from xylax.core import LoaderOptions
-from xylax.sources import from_hf
+from xylax.sources import wrap
 from xylax.vision import VisionClassificationSpec
 
+rng = np.random.default_rng(42)
+records = [
+    {"image": rng.integers(0, 256, (32, 32, 3), dtype=np.uint8), "label": i % 2}
+    for i in range(3)
+]
+source = wrap(records, fingerprint="three-images-seed42-v1")
+spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=2)
+options = LoaderOptions(global_batch_size=2, mode="eval", num_workers=0)
+bundle = xylax.load(source, spec, loader_options=options)
 
-def main() -> None:
-    bundle = xylax.load(
-        # CIFAR-10 on the Hugging Face Hub names its image column "img".
-        from_hf("uoft-cs/cifar10", split="train", columns={"image": "img"}),
-        VisionClassificationSpec.from_preset("cifar10").replace(num_classes=10),
-        loader_options=LoaderOptions(global_batch_size=128, mode="train", seed=42),
-    )
-    print(bundle.describe())
-    with bundle.iter_ready(epoch=0) as batches:
-        for batch in batches:
-            images = batch["image"]  # float32 [128, 3, 32, 32] on the JAX device
-            labels = batch["label"]  # float32 [128, 10]: Mixup/CutMix + label smoothing
-            break
-
-
-if __name__ == "__main__":
-    main()  # host transforms run in spawned workers, which re-import this script
+with bundle.iter_ready() as batches:
+    first, last = batches
+assert first["image"].shape == (2, 3, 32, 32)
+assert last["padding_mask"].tolist() == [True, False]
 ```
 
-Switch to `mode="eval"` for deterministic evaluation that keeps every example (the last batch is padded and flagged by
-`batch["padding_mask"]`). [docs/getting_started.md](docs/getting_started.md) explains the pieces, the fused `jax.jit`
-training loop, sharding, and mid-epoch resume.
+This offline example uses `xylax[vision]`. The final batch contains one real row and one padded row. Use `mode="train"`
+for stochastic augmentation and set `drop_remainder=False` if you need to keep the tail.
+[docs/getting-started.md](docs/getting-started.md) explains the pieces, the fused `jax.jit` training loop, sharding, and
+mid-epoch resume.
 
 ______________________________________________________________________
 
@@ -99,32 +96,39 @@ audio clip, through the same `xylax.load` pipelines you train with.
 |                            **Scene condition corruptions**                            |                  **Acoustic frontends of every model family**                  |
 | ![Scene condition corruptions at strengths 1 to 5](docs/assets/vision-conditions.jpg) | ![One clip through six acoustic frontends](docs/assets/acoustic-frontends.jpg) |
 
-More in [vision.md](docs/vision.md) (DINOv2 crops, image corruptions) and [acoustic.md](docs/acoustic.md) (spectrogram
-augmentations, audio corruptions).
+More in [vision.md](docs/concepts/vision.md) (DINOv2 crops, image corruptions) and
+[acoustic.md](docs/concepts/acoustic.md) (spectrogram augmentations, audio corruptions).
 
 ______________________________________________________________________
 
 ## What's inside
 
-| Feature                                                                                                             | Docs                                                                                                                            | Examples                                                                                                                 |
-| :------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
-| Sources: folders, CSV/TSV/JSONL manifests, in-memory data, Arrow/Parquet, Hugging Face, TFDS, any Python sequence   | [sources.md](docs/sources.md)                                                                                                   | [examples/sources/](examples/README.md#sources)                                                                          |
-| Ready-made recipes for CIFAR, ImageNet, WILDS, SHIFT, Speech Commands, ESC-50, AudioSet, DCASE, ...                 | [datasets.md](docs/datasets.md)                                                                                                 | [`popular_datasets.py`](examples/README.md#popular-datasets), [`shift_multitask.py`](examples/vision/shift_multitask.py) |
-| Image classification, DINOv2, dense targets (semantic, panoptic, instances, depth, flow, camera), 40 vision presets | [vision.md](docs/vision.md)                                                                                                     | [`plot_augmentations.py`](examples/vision/plot_augmentations.py)                                                         |
-| Audio decoding, pure-JAX frontends certified against reference models, 34 acoustic presets                          | [acoustic.md](docs/acoustic.md)                                                                                                 | [`plot_frontends.py`](examples/acoustic/plot_frontends.py)                                                               |
-| Standalone text tokenization, long-doc windowing, UK-LEX builder, 4 text presets                                    | [text.md](docs/text.md)                                                                                                         | [`uk_lex_and_text_classification.py`](examples/text/uk_lex_and_text_classification.py)                                   |
-| Multimodal vision+text composition (`VisionTextSpec`), CLIP/SigLIP 2/BiomedCLIP, MM-IMDb, 4 multimodal presets      | [multimodal.md](docs/multimodal.md)                                                                                             | [`vision_text_benchmarks.py`](examples/multimodal/vision_text_benchmarks.py)                                             |
-| Versioned image and audio corruption benchmarks                                                                     | [vision.md §10](docs/vision.md#10-versioned-image-corruptions), [acoustic.md §8](docs/acoustic.md#8-audio-corruption-benchmark) | [`plot_corruptions.py`](examples/vision/plot_corruptions.py)                                                             |
-| JAX training loops, multi-device sharding, deterministic mid-epoch resume                                           | [getting_started.md](docs/getting_started.md)                                                                                   | [`equinox_training_loop.py`](examples/vision/equinox_training_loop.py)                                                   |
-| Content-pinned inventories, stage caches, metadata sidecars                                                         | [inventory.md](docs/inventory.md)                                                                                               | [`lars_local_inventory.py`](examples/vision/lars_local_inventory.py)                                                     |
-| Preset catalog, preset hashes, executed-config records                                                              | [presets.md](docs/presets.md)                                                                                                   |                                                                                                                          |
-| DCASE 2025 Task 1 with split-leakage guards                                                                         | [dcase2025.md](docs/dcase2025.md)                                                                                               | [`dcase2025_efficientat.py`](examples/acoustic/dcase2025_efficientat.py)                                                 |
-| Custom URI schemes, corruptions, frontends; dataset statistics                                                      | [extending.md](docs/extending.md)                                                                                               | [`custom_uri_scheme.py`](examples/sources/custom_uri_scheme.py)                                                          |
+| Feature                                                                                                             | Docs                                                                                                                                              | Examples                                                                                                                 |
+| :------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
+| Sources: folders, CSV/TSV/JSONL manifests, in-memory data, Arrow/Parquet, Hugging Face, TFDS, any Python sequence   | [sources.md](docs/how-to/sources.md)                                                                                                              | [examples/sources/](examples/README.md#sources)                                                                          |
+| Ready-made recipes for CIFAR, ImageNet, WILDS, SHIFT, Speech Commands, ESC-50, AudioSet, DCASE, ...                 | [datasets.md](docs/reference/datasets.md)                                                                                                         | [`popular_datasets.py`](examples/README.md#popular-datasets), [`shift_multitask.py`](examples/vision/shift_multitask.py) |
+| Image classification, DINOv2, dense targets (semantic, panoptic, instances, depth, flow, camera), 40 vision presets | [vision.md](docs/concepts/vision.md)                                                                                                              | [`plot_augmentations.py`](examples/vision/plot_augmentations.py)                                                         |
+| Audio decoding, pure-JAX frontends certified against reference models, 34 acoustic presets                          | [acoustic.md](docs/concepts/acoustic.md)                                                                                                          | [`plot_frontends.py`](examples/acoustic/plot_frontends.py)                                                               |
+| Standalone text tokenization, long-doc windowing, UK-LEX builder, 4 text presets                                    | [text.md](docs/concepts/text.md)                                                                                                                  | [`uk_lex_and_text_classification.py`](examples/text/uk_lex_and_text_classification.py)                                   |
+| Multimodal vision+text composition (`VisionTextSpec`), CLIP/SigLIP 2/BiomedCLIP, MM-IMDb, 4 multimodal presets      | [multimodal.md](docs/concepts/multimodal.md)                                                                                                      | [`vision_text_benchmarks.py`](examples/multimodal/vision_text_benchmarks.py)                                             |
+| Versioned image and audio corruption benchmarks                                                                     | [vision.md §10](docs/concepts/vision.md#10-versioned-image-corruptions), [acoustic.md §8](docs/concepts/acoustic.md#8-audio-corruption-benchmark) | [`plot_corruptions.py`](examples/vision/plot_corruptions.py)                                                             |
+| JAX training loops, multi-device sharding, deterministic mid-epoch resume                                           | [Getting started](docs/getting-started.md)                                                                                                        | [`equinox_training_loop.py`](examples/vision/equinox_training_loop.py)                                                   |
+| Content-pinned inventories, stage caches, metadata sidecars                                                         | [inventory.md](docs/how-to/inventory.md)                                                                                                          | [`lars_local_inventory.py`](examples/vision/lars_local_inventory.py)                                                     |
+| Preset catalog, preset hashes, executed-config records                                                              | [presets.md](docs/reference/presets.md)                                                                                                           |                                                                                                                          |
+| DCASE 2025 Task 1 with split-leakage guards                                                                         | [dcase2025.md](docs/research/dcase2025.md)                                                                                                        | [`dcase2025_efficientat.py`](examples/acoustic/dcase2025_efficientat.py)                                                 |
+| Custom URI schemes, corruptions, frontends; dataset statistics                                                      | [extending.md](docs/how-to/extending.md)                                                                                                          | [`custom_uri_scheme.py`](examples/sources/custom_uri_scheme.py)                                                          |
 
-The full documentation index is [docs/README.md](docs/README.md), and [docs/api.md](docs/api.md) maps every public
-module. Benchmarks are in [benchmarks/README.md](benchmarks/README.md).
+The full documentation index is [docs/index.md](docs/index.md), and
+[docs/reference/api/index.md](docs/reference/api/index.md) maps every public module. Benchmarks are in
+[benchmarks/README.md](benchmarks/README.md).
 
 ______________________________________________________________________
+
+## Agent skill
+
+With Xylax installed in your project, run `uvx library-skills --skill xylax --no-tool-skill` to use the skill from the
+wheel. See [agent onboarding](https://docs.rhizome-labs.com/agent-skills.md) for the cross-library workflow and
+installation through `npx`.
 
 ## Development and Releases
 

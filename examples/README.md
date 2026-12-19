@@ -7,11 +7,14 @@ extras listed (`pip install "xylax[vision,acoustic,text,hf]" matplotlib` covers 
 - **network:** the script downloads on first use.
 - **local:** the script needs a dataset you download yourself (its `--help` says where from).
 
-`tests/test_examples.py` runs every `--help`, plus every offline script, on each test run.
+To run everything on CPU without downloading data, install the development dependencies and use
+`JAX_PLATFORMS=cpu uv run --locked pytest tests/test_examples.py tests/test_lars_local_example.py`. CI runs the scripts
+with reduced inputs and substitutes local fixtures for external datasets. The table describes what each script needs
+when you run it directly. Live catalog checks are separate.
 
 ## Sources
 
-One script per `xylax.sources` builder family; see [docs/sources.md](../docs/sources.md).
+One script per `xylax.sources` builder family; see [docs/how-to/sources.md](../docs/how-to/sources.md).
 
 | Script                                                                               | Shows                                                                   | Data    | Extras             |
 | :----------------------------------------------------------------------------------- | :---------------------------------------------------------------------- | :------ | :----------------- |
@@ -25,7 +28,7 @@ One script per `xylax.sources` builder family; see [docs/sources.md](../docs/sou
 
 ## Popular datasets
 
-Recipe catalogs with `--list` and `--dataset NAME`; see [docs/datasets.md](../docs/datasets.md).
+Recipe catalogs with `--list` and `--dataset NAME`; see [docs/reference/datasets.md](../docs/reference/datasets.md).
 
 | Script                                                                             | Datasets                                                                                                    | Data           |
 | :--------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------- | :------------- |

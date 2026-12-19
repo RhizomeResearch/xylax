@@ -15,7 +15,7 @@ Both formats use uncompressed Arrow IPC (`metadata.arrow` + `records.arrow` + `m
 inventories), identified by the `xylax.inventory.v1` and `xylax.cache.v1` manifest schemas.
 
 Caches and replay accept any source with verified provenance ([sources.md](sources.md#provenance-caching-and-replay));
-[getting_started.md](getting_started.md#checkpointing-and-mid-epoch-resume) shows them in a training loop.
+[Getting started](../getting-started.md#checkpointing-and-mid-epoch-resume) shows them in a training loop.
 
 ______________________________________________________________________
 
@@ -90,51 +90,51 @@ def read_pair(payloads, metadata):
     }
 
 
-with tempfile.TemporaryDirectory() as directory:
-    root = Path(directory)
-    assets = {}
-    for role, array in {
-        "rgb": np.ones((32, 32, 3), dtype=np.uint8),
-        "annotation": np.zeros((32, 32), dtype=np.uint8),
-    }.items():
-        buf = io.BytesIO()
-        Image.fromarray(array).save(buf, format="PNG")
-        content = buf.getvalue()
-        path = root / f"{role}.png"
-        path.write_bytes(content)
-        assets[role] = InventoryAsset(path, hashlib.sha256(content).hexdigest())
+directory = tempfile.TemporaryDirectory()
+root = Path(directory.name)
+assets = {}
+for role, array in {
+    "rgb": np.ones((32, 32, 3), dtype=np.uint8),
+    "annotation": np.zeros((32, 32), dtype=np.uint8),
+}.items():
+    buf = io.BytesIO()
+    Image.fromarray(array).save(buf, format="PNG")
+    content = buf.getvalue()
+    path = root / f"{role}.png"
+    path.write_bytes(content)
+    assets[role] = InventoryAsset(path, hashlib.sha256(content).hexdigest())
 
-    source = InventorySource(
-        splits={"validation": [InventoryRecord("frame/revision-1", assets)]},
-        reader=read_pair,
-    )
-    admitted = xylax.admit_inventory(
-        {"reviewed-local": source},
-        {"reviewed-local": ["validation"]},
-        inventory_id="synthetic-inventory-v2",
-        snapshot_dir=root / "admitted",
-        output_signature={
-            "image": ArraySpec((None, None, 3), "uint8"),
-            "mask": ArraySpec((None, None), "uint8"),
-        },
-    )
-    reopened = xylax.open_inventory(admitted.path)
-    spec = VisionDenseSpec(
-        geometry=DenseGeometryConfig(eval_long_side=32, patch_size=16),
-        semantic=SemanticTargetConfig(class_values=(0, 1, 2), ignore_value=255),
-        eval_canvas=(32, 32),
-    )
-    bundle = xylax.load_inventory(
-        reopened,
-        spec,
-        loader_options=LoaderOptions(global_batch_size=2, mode="eval", num_workers=0),
-    )
-    with bundle.iter_ready() as batches:
-        batch = next(iter(batches))
-    assert bundle.cardinality == 1
-    assert batch["padding_mask"].tolist() == [True, False]
-    assert batch["semantic"]["target_index_map"].shape == (2, 32, 32)
-    assert reopened.report["retained_count"] == 1
+source = InventorySource(
+    splits={"validation": [InventoryRecord("frame/revision-1", assets)]},
+    reader=read_pair,
+)
+admitted = xylax.admit_inventory(
+    {"reviewed-local": source},
+    {"reviewed-local": ["validation"]},
+    inventory_id="synthetic-inventory-v2",
+    snapshot_dir=root / "admitted",
+    output_signature={
+        "image": ArraySpec((None, None, 3), "uint8"),
+        "mask": ArraySpec((None, None), "uint8"),
+    },
+)
+reopened = xylax.open_inventory(admitted.path)
+spec = VisionDenseSpec(
+    geometry=DenseGeometryConfig(eval_long_side=32, patch_size=16),
+    semantic=SemanticTargetConfig(class_values=(0, 1, 2), ignore_value=255),
+    eval_canvas=(32, 32),
+)
+bundle = xylax.load_inventory(
+    reopened,
+    spec,
+    loader_options=LoaderOptions(global_batch_size=2, mode="eval", num_workers=0),
+)
+with bundle.iter_ready() as batches:
+    batch = next(iter(batches))
+assert bundle.cardinality == 1
+assert batch["padding_mask"].tolist() == [True, False]
+assert batch["semantic"]["target_index_map"].shape == (2, 32, 32)
+assert reopened.report["retained_count"] == 1
 ```
 
 ______________________________________________________________________
@@ -213,11 +213,9 @@ from pathlib import Path
 import xylax
 from xylax.core import CachePolicy, LoaderOptions, inspect_cache
 
-admitted = xylax.open_inventory("/path/to/snapshot")
-spec = ...  # the spec the snapshot was admitted for
 
 policy = CachePolicy(
-    Path("/local_ssd/xylax-cache/cifar-eval"),
+    root / "eval-cache",
     cutpoint="auto",
     max_bytes=4 * 1024**3,
     max_examples=100_000,
@@ -228,7 +226,7 @@ policy = CachePolicy(
 bundle = xylax.load_inventory(
     admitted,
     spec,
-    loader_options=LoaderOptions(global_batch_size=64, mode="eval"),
+    loader_options=LoaderOptions(num_workers=0, global_batch_size=2, mode="eval"),
     cache=policy,
 )
 assert inspect_cache(policy.path)["state"] == "complete"
@@ -315,15 +313,13 @@ Always check `padding_mask` before joining `row_id` or `(row_id, view_id)` again
 import xylax
 from xylax.core import LoaderOptions, MetadataSidecar
 
-admitted = xylax.open_inventory("/path/to/snapshot")
-spec = ...  # the spec the snapshot was admitted for
 
-sidecar = MetadataSidecar(path="eval-metadata.jsonl", policy="create")
+sidecar = MetadataSidecar(path=root / "eval-metadata.jsonl", policy="create")
 bundle = xylax.load_inventory(
     admitted,
     spec,
     loader_options=LoaderOptions(
-        global_batch_size=32, mode="eval", metadata_mode="numeric_only"
+        num_workers=0, global_batch_size=2, mode="eval", metadata_mode="numeric_only"
     ),
     sidecar=sidecar,
 )
@@ -333,7 +329,7 @@ with bundle.iter_host() as batches:
         rows = [
             sidecar.records[int(row_id)] for row_id in batch["metadata"]["row_id"][real]
         ]
-# metadata.jsonl is written atomically when the iterator closes cleanly.
+assert len(rows) == 1
 ```
 
 File-backed sidecars (`path` set) persist JSONL atomically (temporary file, `fsync`, `os.replace`) under one of three
@@ -364,46 +360,25 @@ ______________________________________________________________________
 `xylax.load_replay_epoch` binds any random-access `RecordSource` with verified or user-fingerprinted provenance
 (including `AdmittedInventory`, `hf:`, `tfds:`, `wilds:`, `zenodo:`, `shift:`, `xylax.sources` builders, or dataset
 builders such as `from_dcase2025`) to an explicit committed-batch cursor in $O(1)$ time via block-interleaved
-global-batch sharding. In this sketch, `spec`, `sharding`, `train_step`, `saved_checkpoint`, and `save_checkpoint` stand
-for your own spec, device sharding, jitted step, and checkpoint I/O;
-[`equinox_training_loop.py`](../examples/vision/equinox_training_loop.py) is a runnable version:
+global-batch sharding. Use the reopened inventory from this page to consume its single valid example, save a cursor and
+verify the epoch is complete. For checkpointing inside a compiled update loop, see
+[`equinox_training_loop.py`](../../examples/vision/equinox_training_loop.py).
 
 ```python
-import xylax
-from xylax.core import (
-    LoaderOptions,
-    MetadataSidecar,
-    ReplayState,
-    count_real_examples,
+from xylax.core import ReplayState, count_real_examples
+
+options = LoaderOptions(global_batch_size=2, mode="eval", num_workers=0)
+epoch = xylax.load_replay_epoch(reopened, spec, loader_options=options, epoch=0)
+with epoch.bundle.iter_device() as batches:
+    assert count_real_examples(next(batches)) == 1
+saved = epoch.state.with_next_batch(1).to_json()
+done = xylax.load_replay_epoch(
+    reopened, spec, loader_options=options, epoch=0, state=ReplayState.from_json(saved)
 )
-
-admitted = xylax.open_inventory(snapshot_dir)
-# Use None at epoch start.
-saved_state = ReplayState.from_json(saved_checkpoint["data_state"])
-
-replay = xylax.load_replay_epoch(
-    admitted,
-    spec,
-    loader_options=LoaderOptions(
-        global_batch_size=32,
-        mode="train",
-        seed=17,
-        view=saved_state.view,
-        metadata_mode="numeric_only",
-    ),
-    epoch=saved_state.epoch,
-    state=saved_state,
-    sidecar=MetadataSidecar.from_inventory(admitted),
-)
-bundle = replay.bundle
-state = replay.state
-
-with bundle.iter_device(sharding=sharding) as batches:
-    for raw_batch in batches:
-        batch = train_step(raw_batch, bundle.run_key)  # caller-owned fused update
-        real_rows = count_real_examples(raw_batch)
-        state = state.with_next_batch(state.next_batch + 1)
-        save_checkpoint(model, optimizer, data_state=state.to_json())
+assert done.remaining_batches == 0
+reopened.close()
+admitted.close()
+directory.cleanup()
 ```
 
 Replay invariants:

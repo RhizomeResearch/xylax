@@ -125,11 +125,11 @@ certification (`golden`) behind optional extras, and retire v1 structural debt.
 1. **Numerical similarity to v1.7, external-oracle certification, and security preservation:** Stay within documented
    per-op numerical tolerance budgets against v1.7.0 across deterministic vision and acoustic transforms (stochastic
    augmentations draw from PCG64/JAX Threefry instead of TF Philox and are checked against seeded statistical bounds,
-   not v1.7.0 outputs). Pass all 26 golden tests ([docs/golden_tests.md](../golden_tests.md)) — 23 acoustic golden tests
-   (17 frontend tests across the five certified frontends plus 6 fixture-policy tests) against the unmodified
-   external-oracle fixtures and tolerances in `tests/acoustic/golden/`, plus 3 vision Poisson cloning golden tests —
-   while preserving all v1.7 untrusted-media limits (including Zenodo—an open scientific archive hosting dataset tar/zip
-   artifacts) and DCASE 2025 split-leakage guards.
+   not v1.7.0 outputs). Pass all 26 golden tests ([golden suites](../dev/golden-tests.md#running-the-suites)) — 23
+   acoustic golden tests (17 frontend tests across the five certified frontends plus 6 fixture-policy tests) against the
+   unmodified external-oracle fixtures and tolerances in `tests/acoustic/golden/`, plus 3 vision Poisson cloning golden
+   tests — while preserving all v1.7 untrusted-media limits (including Zenodo—an open scientific archive hosting dataset
+   tar/zip artifacts) and DCASE 2025 split-leakage guards.
 1. **Codebase simplification and full static typing:** `ty check src/` passes with zero type errors across the source
    tree and no `replace-imports-with-any` entries. Retire the v1 `audio` compatibility alias, `smart_merge`,
    `core/presets.py`, `core/adapters.py`, 34-parameter `load_ds`, closure factories, and the 27 module-level mutable
@@ -2312,11 +2312,13 @@ ______________________________________________________________________
 - [AGENTS.md](../../AGENTS.md) — Repository invariants, pinned `uv@0.11.16` lockfile procedure (prevents unrelated
   marker churn), and `devenv` CLI/lock alignment rules (prevents CI Nix store lock hangs).
 - [02-sources.md](./02-sources.md) — The modality-neutral `xylax.sources` layer this spec defers to.
-- [README.md](../../README.md), [sources.md](../sources.md), [vision.md](../vision.md), [acoustic.md](../acoustic.md),
-  [dcase2025.md](../dcase2025.md), [inventory.md](../inventory.md), [presets.md](../presets.md),
-  [golden_tests.md](../golden_tests.md), and [benchmarks/README.md](../../benchmarks/README.md) — Implemented v2.0.0
-  public API, modality contracts, security limits, migration guide, benchmark evidence, and certification
-  specifications.
+- [Public API](../reference/api/index.md), [sources](../how-to/sources.md),
+  [inventories and replay](../how-to/inventory.md) and [preset contracts](../reference/presets.md) document the
+  implemented interfaces.
+- [Vision](../concepts/vision.md), [acoustics](../concepts/acoustic.md) and [DCASE 2025](../research/dcase2025.md)
+  describe modality contracts and usage.
+- [Release notes](../../CHANGELOG.md), [benchmark evidence](../../benchmarks/README.md) and
+  [golden tests](../dev/golden-tests.md) record version changes and compatibility evidence.
 
 ## Future Improvements
 

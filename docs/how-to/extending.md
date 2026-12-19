@@ -7,16 +7,18 @@ the same extensions before they run.
 
 ## Custom URI schemes
 
-`xylax.load("toyshapes:...", split=...)` resolves the URI through a loader registered for its prefix. A loader receives
+`xylax.load("myshapes:...", split=...)` resolves the URI through a loader registered for its prefix. A loader receives
 the URI, the requested split names, and `data_dir`, and returns one `RecordSource` per split. Use
 `source_cache_dir(data_dir, ...)` for downloads, so the data lands under the same root as the built-in catalogs
 (`~/.cache/xylax` by default):
 
 ```python
 from pathlib import Path
-from urllib.parse import parse_qsl
+import tempfile
+from PIL import Image
 
 from xylax.core import RecordSource, register_source_loader, source_cache_dir
+from xylax.core.sources import split_uri_options
 from xylax.sources import from_folder
 
 
@@ -24,18 +26,33 @@ from xylax.sources import from_folder
 def load_myshapes(
     uri: str, splits: tuple[str, ...], *, data_dir: str | Path | None = None
 ) -> list[RecordSource]:
-    name, _, query = uri.removeprefix("myshapes:").partition("?")
-    options = dict(parse_qsl(query))
-    root = source_cache_dir(data_dir, "myshapes", name, options.get("version", "v1"))
-    # Download or render the dataset into root here if it is not there yet.
+    name, options = split_uri_options(uri, "myshapes:", allowed=("version",))
+    if name != "colors" or options.get("version", "v1") != "v1":
+        raise ValueError(f"Unknown dataset or version {uri}")
+    root = source_cache_dir(data_dir, "myshapes", "colors", "v1")
+    for split in splits:
+        if split not in ("train", "test"):
+            raise ValueError(f"Unknown split {split}")
+        for color in ("red", "blue"):
+            path = root / split / color / "sample.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                Image.new("RGB", (32, 32), color).save(path)
     return [from_folder(root, split=split) for split in splits]
+
+
+with tempfile.TemporaryDirectory() as data_dir:
+    (source,) = load_myshapes(
+        "myshapes:colors?version=v1", ("train",), data_dir=data_dir
+    )
+    assert len(source) == 2
 ```
 
-For stricter option parsing, `xylax.core.sources` has the helpers the `wilds:` and `shift:` catalogs use:
+The example uses the same URI helpers as the `wilds:` and `shift:` catalogs.
 `split_uri_options(uri, "myshapes:", allowed=("version",))` returns the name and options and rejects unknown, repeated,
 or empty options, and `parse_uri_bool(value, key=...)` / `parse_uri_list(value, key=...)` read boolean and
 comma-separated values. The longest registered prefix wins, and registering the same prefix twice raises `ValueError`
-unless `exist_ok=True`. [`custom_uri_scheme.py`](../examples/sources/custom_uri_scheme.py) is a complete scheme that
+unless `exist_ok=True`. [`custom_uri_scheme.py`](../../examples/sources/custom_uri_scheme.py) is a complete scheme that
 renders a toy dataset into the cache on first use.
 
 Register a URI only when your loader decides where the data lives, as above. For files whose location the caller
@@ -51,6 +68,12 @@ black/white JPEG masks, confirmed negative images and an optional pixel-confiden
 from xylax.sources import from_records
 from xylax.vision import SemanticTargetConfig, UncertaintyTargetConfig, VisionDenseSpec
 
+from PIL import Image
+import tempfile
+
+directory = tempfile.TemporaryDirectory()
+for filename in ("a.jpg", "a-mask.jpg", "a-confidence.png", "b.jpg"):
+    Image.new("RGB", (4, 4)).save(f"{directory.name}/{filename}")
 source = from_records(
     [
         {
@@ -68,7 +91,7 @@ source = from_records(
     ],
     dataset_name="inspection",
     split="train",
-    base_dir="/data/inspection",
+    base_dir=directory.name,
     path_columns=("image", "mask", "uncertainty_mask"),
     metadata_columns=("known_background",),
     stat_assets=True,
@@ -79,6 +102,8 @@ spec = VisionDenseSpec.from_preset("polypgen_semantic").replace(
     ),
     uncertainty=UncertaintyTargetConfig(levels=(0, 1, 2)),
 )
+assert len(source) == 2
+directory.cleanup()
 ```
 
 `foreground_threshold` binarizes an achromatic 8-bit image **before** geometry (`>= threshold` is foreground). Use `1`
@@ -127,14 +152,16 @@ photo = np.full((32, 32, 3), 200, dtype=np.uint8)
 posterized = apply_corruption(
     photo, name="posterize", version="1.0.0", severity=3, seed=0
 )
+np.testing.assert_array_equal(posterized, np.full_like(photo, 192))
 ```
 
 The function receives a `uint8` RGB `[H, W, 3]` image, the integer severity, and the caller's stateless seed (build a
 `numpy.random.Generator(numpy.random.PCG64(seed))` from it if the corruption is random), and must return an image of the
 same shape. Once registered, the name works everywhere a built-in does, including
 `xylax.create_corruption_datasets("vision", ..., corruption_types=["posterize"])`. `list_corruptions()` and
-`list_corruption_descriptors()` list the registry, and [vision.md §10](vision.md#10-versioned-image-corruptions)
-describes the built-in descriptors, continuous strengths, and episodes.
+`list_corruption_descriptors()` list the registry, and
+[vision.md §10](../concepts/vision.md#10-versioned-image-corruptions) describes the built-in descriptors, continuous
+strengths, and episodes.
 
 ## Custom audio corruptions
 
@@ -171,11 +198,12 @@ clip = np.ones(16000, dtype=np.float32)
 shaky = apply_audio_corruption(
     clip, "tremolo", 3, seed=0, config={"sample_rate": 16000}, version="1.0.0"
 )
+np.testing.assert_allclose([shaky.min(), shaky.max()], [0.55, 1.0])
 ```
 
 `max_input_rank` (default `2`) bounds the input rank, so a waveform-only corruption rejects rank-3 feature layouts such
 as `bcft`. The built-in corruptions and the benchmark builder are in
-[acoustic.md §8](acoustic.md#8-audio-corruption-benchmark).
+[acoustic.md §8](../concepts/acoustic.md#8-audio-corruption-benchmark).
 
 ## Custom acoustic frontends
 
@@ -213,9 +241,9 @@ spec = AudioPreset.from_preset("audio_default_16k_waveform").replace(frontend=mf
 - `FeatureNormConfig.kind` is `none`, `dataset_mean_std` (with `mean`/`std` from your statistics), `per_clip_mean_std`,
   `per_frequency_mean_std`, `kaldi_cmvn`, `checkpoint_mean_std`, or `affine` (`scale`, `bias`).
 
-[`plot_frontends.py`](../examples/acoustic/plot_frontends.py) draws the built-in model frontends next to MFCC and PCEN,
-and [presets.md](presets.md#acoustic-frontend-contracts) lists the exact parameters of each model family. All STFT, mel,
-and DCT matmuls run at `jax.lax.Precision.HIGHEST`.
+[`plot_frontends.py`](../../examples/acoustic/plot_frontends.py) draws the built-in model frontends next to MFCC and
+PCEN, and [presets.md](../reference/presets.md#acoustic-frontend-contracts) lists the exact parameters of each model
+family. All STFT, mel, and DCT matmuls run at `jax.lax.Precision.HIGHEST`.
 
 ## Dataset statistics
 
@@ -225,28 +253,26 @@ result feeds `FeatureNormConfig(kind="dataset_mean_std", mean=..., std=...)` or 
 `normalization_params=(mean, std)`:
 
 ```python
+import numpy as np
 import xylax
-import xylax.vision  # noqa: F401
 from xylax.core import LoaderOptions
-from xylax.sources import from_hf
+from xylax.sources import wrap
 from xylax.vision import VisionClassificationSpec
 
+rng = np.random.default_rng(42)
+records = [
+    {"image": rng.integers(0, 256, (32, 32, 3), dtype=np.uint8), "label": i % 2}
+    for i in range(3)
+]
+source = wrap(records, fingerprint="three-images-seed42-v1")
+spec = VisionClassificationSpec.from_preset("cifar10").replace(
+    num_classes=2, normalize_image=False, permute_image=False
+)
+options = LoaderOptions(global_batch_size=2, mode="eval", num_workers=0)
+bundle = xylax.load(source, spec, loader_options=options)
 
-def main() -> None:
-    spec = VisionClassificationSpec.from_preset("cifar10").replace(
-        num_classes=10, normalize_image=False, permute_image=False
-    )
-    bundle = xylax.load(
-        from_hf("uoft-cs/cifar10", split="train", columns={"image": "img"}),
-        spec,
-        loader_options=LoaderOptions(global_batch_size=500, mode="eval"),
-    )
-    stats = xylax.compute_feature_stats(bundle, feature_key="image", axes=(0, 1, 2))
-    print(stats["all"]["mean"], stats["all"]["std"])  # per channel, in [0, 1] units
-
-
-if __name__ == "__main__":
-    main()
+stats = xylax.compute_feature_stats(bundle, feature_key="image", axes=(0, 1, 2))
+assert stats["all"]["mean"].shape == (3,)
 ```
 
 For arrays you produce yourself, `xylax.core.WelfordAccumulator(axes=...)` gives the same pure-NumPy statistics
@@ -254,6 +280,6 @@ incrementally: call `update(batch)` for each `[N, ...]` array of real rows, `mer
 several processes, and `finalize()` for the mean, standard deviation, and count. On `VisionTextSpec` bundles (which mix
 image and token keys without a single named layout), pass explicit integer `axes` such as `axes=(0, 2, 3)` for default
 NCHW `[B, 3, H, W]` `feature_key="image"` (or `(0, 1, 2)` when `vision.permute_image=False`). Statistics on evaluation
-splits are refused for DCASE ([dcase2025.md](dcase2025.md#split-safety)), and
-[`compute_cifar_channel_stats.py`](../examples/vision/compute_cifar_channel_stats.py) and
-[`compute_dcase_source_stats.py`](../examples/acoustic/compute_dcase_source_stats.py) are complete examples.
+splits are refused for DCASE ([dcase2025.md](../research/dcase2025.md#split-safety)), and
+[`compute_cifar_channel_stats.py`](../../examples/vision/compute_cifar_channel_stats.py) and
+[`compute_dcase_source_stats.py`](../../examples/acoustic/compute_dcase_source_stats.py) are complete examples.

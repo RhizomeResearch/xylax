@@ -83,7 +83,7 @@ strict host/device split (`./host/EGM.md` and `./device/EGM.md`).
     from `xylax.acoustic`.
   - Registers 34 built-in `AudioPreset`s in `PRESET_REGISTRY` spanning generic 16k/32k, AudioSet, DCASE 2025 Task 1
     native 44k, EfficientAT/DyMN, PaSST, CED, PANNs CNN14, AST, full-duration environmental and keyword datasets, BEATs,
-    and Whisper recipes. For model boundaries see `docs/presets.md`.
+    and Whisper recipes. For model boundaries see `docs/reference/presets.md`.
 - **DCASE 2025 Builders, Metrics & Stats (`dcase2025.py`, `evals.py`, `stats.py`)**:
   - `[dcase2025.py:make_source_dataset]` (defaults `split="dev_train_25"`, `allow_stats=True`) and
     `[dcase2025.py:make_target_dataset]` (defaults `split="dev_test"`, `allow_stats=False`), plus re-exported host DCASE

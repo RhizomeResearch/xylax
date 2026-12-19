@@ -1,7 +1,12 @@
 # Design Specs Sitemap
 
 Authoritative design specs for `xylax`. Each spec is named `0X-<topic>.md` and is updated in place as behavior evolves
-(see [AGENTS.md](../../AGENTS.md)).
+with prior approval under [AGENTS.md](../../AGENTS.md).
+
+When a contract changes, check the affected `EGM.md` files, [public guides](../index.md),
+[CPU examples](../../examples/README.md) and [packaged skill](../../src/xylax/.agents/skills/xylax/SKILL.md) together.
+Update the affected material in the same revision and run the [documentation checks](../dev/index.md). Link to the
+current page or heading. Keep previous public URLs in [the redirect map](../redirects.json).
 
 | Spec                                                     | Status      | Scope                                                                                                                       |
 | -------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |

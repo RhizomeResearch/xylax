@@ -10,7 +10,7 @@ Hub repository IDs and column names were checked against the Hub. The original
 ``google/speech_commands`` repository needs a dataset loading script, which
 ``datasets>=4`` no longer runs, so the Speech Commands recipe reads the parquet copy
 ``pollen-robotics/speech-commands-v0.02`` (CC BY 4.0, same splits).
-See docs/datasets.md for download notes.
+See docs/reference/datasets.md for download notes.
 """
 
 from __future__ import annotations

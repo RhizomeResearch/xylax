@@ -4,10 +4,10 @@
 augmentations, batch mixing, DCASE 2025 helpers, feature statistics, and audio corruption benchmarks — with **zero
 `tensorflow`, `torch`, `torchcodec`, or `librosa`** in runtime dependencies.
 
-The vision counterpart is [docs/vision.md](vision.md). Shared inventory, Arrow IPC caching, and replay contracts live in
-[docs/inventory.md](inventory.md). Loading popular audio datasets is covered in [datasets.md](datasets.md), and the
-figures on this page come from the `plot_*.py` scripts in [`examples/acoustic/`](../examples/README.md#figures), which
-run one CC0 bird-call clip through `xylax.load`.
+The vision counterpart is [docs/concepts/vision.md](vision.md). Shared inventory, Arrow IPC caching, and replay
+contracts live in [docs/how-to/inventory.md](../how-to/inventory.md). Loading popular audio datasets is covered in
+[datasets.md](../reference/datasets.md), and the figures on this page come from the `plot_*.py` scripts in
+[`examples/acoustic/`](../../examples/README.md#figures), which run one CC0 bird-call clip through `xylax.load`.
 
 ______________________________________________________________________
 
@@ -209,18 +209,18 @@ flowchart TD
   (reloading directly into post-frontend normalization, spectrogram augmentation, layout conversion, `Patchout`, and
   batch mixing; multi-host jobs build `"device_frontend"` caches on node-local SSD or reuse pre-materialized ones).
 
-[`plot_frontends.py`](../examples/acoustic/plot_frontends.py) runs one clip through EfficientAT, AST, CED and PANNs
+[`plot_frontends.py`](../../examples/acoustic/plot_frontends.py) runs one clip through EfficientAT, AST, CED and PANNs
 frontends and through MFCC and PCEN variants of a generic preset. Each preset keeps its own sample rate, clip length,
 mel scale, and normalization, so the panels differ in size and value range:
 
-![One bird-call clip through the EfficientAT, AST, CED, PANNs, MFCC, and PCEN frontends](assets/acoustic-frontends.jpg)
+![One bird-call clip through the EfficientAT, AST, CED, PANNs, MFCC, and PCEN frontends](../assets/acoustic-frontends.jpg)
 
 ______________________________________________________________________
 
 ## 4. Choosing a preset and loading data
 
-All 34 built-in acoustic presets are registered when importing `xylax.acoustic` (see [docs/presets.md](presets.md) for
-the complete catalog and frontend parameters):
+All 34 built-in acoustic presets are registered when importing `xylax.acoustic` (see
+[docs/reference/presets.md](../reference/presets.md) for the complete catalog and frontend parameters):
 
 | Use case                                              | Presets                                                                                                                                   |
 | :---------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -232,7 +232,8 @@ the complete catalog and frontend parameters):
 | Whisper and BEATs encoders                            | `whisper_16k_30s_logmel80`, `whisper_16k_30s_logmel128`, `beats_16k_10s_fbank128`.                                                        |
 | Generic waveform or log-mel experiments               | `audio_default_16k_waveform`, `audio_default_32k_logmel64`, `audio_default_32k_logmel128`, `audioset_*`, `dcase2025_task1_native_44k_1s`. |
 
-Inspect a preset and load a `PipelineBundle`:
+Inspect a preset and compile its evaluation stages. The [DCASE case study](../research/dcase2025.md) then runs the full
+bundle.
 
 ```python
 import xylax
@@ -244,25 +245,10 @@ from xylax.core import LoaderOptions
 spec = AudioPreset.from_preset("dcase2025_task1_efficientat_32k_1s")
 print(spec.preset_hash())  # 64-char SHA-256 hex of "xylax.preset.v1:" + canonical JSON
 
-bundle = xylax.load(
-    from_dcase2025("/path/to/dcase", split="dev_train_25"),
-    spec,
-    loader_options=LoaderOptions(
-        global_batch_size=64,
-        mode="train",
-        seed=0,
-        metadata_mode="numeric_only",
-    ),
-)
-
-with bundle.iter_ready(epoch=0) as batches:
-    batch = next(iter(batches))
-    features = batch["features"]
-    labels = batch["label"]
-    padding_mask = batch["padding_mask"]
+spec.compile("eval")
 ```
 
-AST presets compile directly through `AudioPreset` (the v1 `ast_pipeline` helper is removed):
+AST presets compile directly through `AudioPreset`:
 
 ```python
 import xylax
@@ -271,13 +257,7 @@ from xylax.acoustic import AudioPreset
 from xylax.core import LoaderOptions
 
 ast_spec = AudioPreset.from_preset("ast_audioset_16k_10s_fbank128")
-bundle = xylax.load(
-    "hf:my-org/audioset",
-    ast_spec,
-    split="validation",
-    loader_options=LoaderOptions(global_batch_size=16, mode="eval"),
-)
-# Output batch["features"] has static shape (16, 1024, 128), batch["label"] has shape (16, 527).
+ast_spec.compile("eval")
 ```
 
 For operation-exact AST waveform mixup, supply `AST_MIX_WAVEFORM`, `AST_MIX_LABEL`, and `AST_MIX_LAMBDA` fields in input
@@ -344,18 +324,18 @@ plan = spec.compile("train")
 #         -> AudioMixup -> BatchMixStyle
 ```
 
-[`plot_augmentations.py`](../examples/acoustic/plot_augmentations.py) draws several training views per row: host
+[`plot_augmentations.py`](../../examples/acoustic/plot_augmentations.py) draws several training views per row: host
 waveform augmentations (gain, time shift, pink noise), then device SpecAugment, time roll with mel-bin shift,
 time-frequency erasing, and random EQ, all on one colour scale:
 
-![Training views of one clip under host waveform augmentations and device spectrogram augmentations](assets/acoustic-augmentations.jpg)
+![Training views of one clip under host waveform augmentations and device spectrogram augmentations](../assets/acoustic-augmentations.jpg)
 
 ### Record sources and manifest formats
 
 `xylax.load(source, spec, *, split=None, ...)` takes a catalog URI string with a required keyword `split=`, or any
 `RecordSource` with `split=None` (or a homogeneous sequence of either). Importing `xylax.acoustic` registers these URI
 loaders; local files have no URI prefix and are built in Python with `xylax.sources` (see
-[docs/sources.md](sources.md)):
+[docs/how-to/sources.md](../how-to/sources.md)):
 
 - **`hf:<repo>[?config=<name>&revision=<rev>]`**
   - Needs the `[hf]` extra. The same loader serves vision and acoustic datasets.
@@ -365,31 +345,17 @@ loaders; local files have no URI prefix and are built in Python with `xylax.sour
     (Hugging Face `ClassLabel` columns are already integers).
   - Any other URI option raises `ValueError`. Rename columns and map string labels in Python with
     `xylax.sources.from_hf`, which takes the same `split`, `config_name`, `revision`, and `data_dir` plus `columns=`
-    (`{target: source}`) and `class_to_index=`:
+    (`{target: source}`) and `class_to_index=`.
 
-```python
-import xylax
-import xylax.acoustic
-from xylax.acoustic import AudioPreset
-from xylax.core import LoaderOptions
-from xylax.sources import from_hf
-
-source = from_hf(
-    "my-org/clips",
-    split="train",
-    columns={"audio": "wav", "label": "scene"},
-    class_to_index={"indoor": 0, "outdoor": 1},
-)
-bundle = xylax.load(
-    source,
-    AudioPreset.from_preset("audio_default_32k_logmel64"),
-    loader_options=LoaderOptions(global_batch_size=32, mode="eval"),
-)
-```
+For a Hub table with `wav` and `scene` columns, pass `columns={"audio": "wav", "label": "scene"}` and
+`class_to_index={"indoor": 0, "outdoor": 1}` to `from_hf`. Set the label transform to two classes. See
+[acoustic/hf_audio_dataset.py](../../examples/acoustic/hf_audio_dataset.py) for the equivalent URI route when column
+names already match.
 
 - **`tfds:<name>`:** Reads an already prepared TFDS split from `<data_dir>/tfds` (`~/.cache/xylax/tfds` without
   `data_dir`) and never downloads or prepares data. Needs the `[tfds-audio]` extra, because TFDS restores `Audio`
-  features only with TensorFlow (see [TensorFlow and Audio datasets](sources.md#tensorflow-and-audio-datasets)).
+  features only with TensorFlow (see
+  [TensorFlow and Audio datasets](../how-to/sources.md#tensorflow-and-audio-datasets)).
 
 - **`xylax.sources.from_folder(root, *, split=None, layout="auto", classes=None, ...)`**
 
@@ -422,33 +388,16 @@ audio/cat_004.wav,cat,train,0.0,4.0
 audio/dog_009.wav,dog,test,,
 ```
 
-```python
-import xylax
-import xylax.acoustic  # noqa: F401
-from xylax.acoustic import AudioPreset
-from xylax.core import LoaderOptions
-from xylax.sources import from_folder, from_manifest
-
-# <root>/train/<class>/<file> trees
-folder_source = from_folder("/path/to/dataset/audio", split="train")
-
-manifest_source = from_manifest(
-    "/path/to/dataset/manifest.csv",
-    split="train",
-    class_to_index={"dog": 0, "cat": 1},
-)
-bundle = xylax.load(
-    manifest_source,
-    AudioPreset.from_preset("audio_default_32k_logmel64"),
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
-)
-```
+Compare the [folder layout](../../examples/sources/folder_layouts.py) and
+[timestamped manifest](../../examples/sources/manifests.py) examples. Both create their own audio locally and feed the
+same public loaders.
 
 `examples/acoustic/esc50_and_speech_commands.py` loads ESC-50 folds with `from_manifest(..., split_column="fold")` and
 Speech Commands with `from_hf`.
 
 - **`from_dcase2025(root, *, split, manifest=None)`:** the DCASE 2025 Task 1 release you downloaded, from
-  `xylax.acoustic.datasets`. See [docs/dcase2025.md](dcase2025.md#manifest-format) for discovery rules and columns.
+  `xylax.acoustic.datasets`. See [docs/research/dcase2025.md](../research/dcase2025.md#manifest-format) for discovery
+  rules and columns.
 
 `from_manifest` and `from_dcase2025` both reject manifests that mix rows with and without a split value. The removed
 `hf_audio:` and `local_audio:` prefixes raise `ValueError` that points at `hf:` and the `xylax.sources` builders.
@@ -492,24 +441,24 @@ defaults to `feature_key="features"`, `axes=("time",)`, `groupby="device"`, and 
   On `dev_test` / `eval` that raises `SplitLeakageError`, and on a split name outside the DCASE table (e.g. `"train"`)
   it raises `ValueError`. Pass `allow_stats=False` for non-DCASE splits.
 
-See [docs/dcase2025.md](dcase2025.md) for complete examples.
+See [docs/research/dcase2025.md](../research/dcase2025.md) for complete examples.
 
 ______________________________________________________________________
 
 ## 6. Metadata modes and sidecars
 
 `LoaderOptions.metadata_mode` (`"numeric_only"` by default, `"none"`, or host-only `"full"`) and `MetadataSidecar` joins
-work as for vision and are described in [inventory.md](inventory.md#metadata-sidecars). `view_id` is reserved in record
-metadata: it always comes from `PipelinePlan.view_descriptors`, so a record carrying a `view_id` key raises `ValueError`
-under `metadata_mode="numeric_only"`.
+work as for vision and are described in [inventory.md](../how-to/inventory.md#metadata-sidecars). `view_id` is reserved
+in record metadata: it always comes from `PipelinePlan.view_descriptors`, so a record carrying a `view_id` key raises
+`ValueError` under `metadata_mode="numeric_only"`.
 
 ______________________________________________________________________
 
 ## 7. Golden compatibility tests
 
 The acoustic golden suite covers AST, EfficientAT/DyMN, PaSST, Hugging Face CED, PANNs Cnn14, Whisper and BEATs. It
-checks frontend values against external oracles. See [golden_tests.md](golden_tests.md) for reproduction commands and
-the 30-test report guard.
+checks frontend values against external oracles. See [Golden tests](../dev/golden-tests.md) for reproduction commands
+and the 30-test report guard.
 
 ______________________________________________________________________
 
@@ -554,10 +503,10 @@ STFT, plus `soxr` resampling for the pitch shift. `pitch_shift` raises the pitch
 unchanged pitch, then crops it back to the input length. Phase vocoding smears transients over about one frame, so both
 add mild "phasiness" on top of the intended change.
 
-[`plot_corruptions.py`](../examples/acoustic/plot_corruptions.py) shows 11 of the 18 operators at every severity, as the
-log-mel spectrograms a model would see:
+[`plot_corruptions.py`](../../examples/acoustic/plot_corruptions.py) shows 11 of the 18 operators at every severity, as
+the log-mel spectrograms a model would see:
 
-![Log-mel spectrograms of one clip under 11 audio corruptions at severities 1 to 5](assets/acoustic-corruptions.jpg)
+![Log-mel spectrograms of one clip under 11 audio corruptions at severities 1 to 5](../assets/acoustic-corruptions.jpg)
 
 `create_audio_corruption_datasets` returns one `PipelineBundle` for a single corruption name and a list in input order
 for a sequence. It supports two domains:
@@ -581,23 +530,9 @@ for a sequence. It supports two domains:
   `register_audio_corruption(..., max_input_rank=...)` (default `2`), so they reject rank-3 features such as `bcft` and
   `btfc` layouts.
 
-```python
-import xylax
-import xylax.acoustic
-from xylax.acoustic import AudioPreset
-from xylax.acoustic.corruptions import create_audio_corruption_datasets
-from xylax.acoustic.datasets import from_dcase2025
-from xylax.core import LoaderOptions
-
-spec = AudioPreset.from_preset("dcase2025_task1_efficientat_32k_1s")
-bundles = create_audio_corruption_datasets(
-    from_dcase2025("/path/to/dcase", split="dev_test"),
-    spec,
-    corruption_types=["additive_white_noise", "clipping"],
-    severity=3,
-    loader_options=LoaderOptions(global_batch_size=64, mode="eval", seed=0),
-)
-```
+Run the [DCASE corruption example](../../examples/acoustic/create_audio_corruptions.py) with a local dataset to create
+`additive_white_noise` and `clipping` bundles on `dev_test` in eval mode. Fix severity and loader seed across
+comparisons. For a synthetic clip see [the audio tutorial](../tutorials/audio.md).
 
 ______________________________________________________________________
 

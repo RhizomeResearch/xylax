@@ -10,9 +10,9 @@ Install both modality extras:
 pip install "xylax[vision,text]>=2,<3"
 ```
 
-For dataset recipes (`MM-IMDb 2.0/1.0`, `ArxivCap-60k`, `BIOMEDICA-15k`), see [datasets.md](datasets.md) and
-[presets.md](presets.md); the runnable example is
-[`examples/multimodal/vision_text_benchmarks.py`](../examples/multimodal/vision_text_benchmarks.py).
+For dataset recipes (`MM-IMDb 2.0/1.0`, `ArxivCap-60k`, `BIOMEDICA-15k`), see [datasets.md](../reference/datasets.md)
+and [presets.md](../reference/presets.md); the runnable example is
+[`examples/multimodal/vision_text_benchmarks.py`](../../examples/multimodal/vision_text_benchmarks.py).
 
 ______________________________________________________________________
 
@@ -102,62 +102,13 @@ ______________________________________________________________________
 
 ### Multi-label fusion on `MM-IMDb 2.0` (`from_mm_imdb`)
 
-```python
-import xylax
-import xylax.multimodal  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.multimodal import VisionTextSpec, from_mm_imdb
-from xylax.text import TokenizerConfig
-
-train_source = from_mm_imdb("/data/mmimdb_v2", split="train", version="auto")
-base = VisionTextSpec.from_preset("multimodal_fusion_224")
-tok_cfg = TokenizerConfig.from_hf(
-    "answerdotai/ModernBERT-base",
-    revision="8949b909ec900327062f0ebf497f51aef5e6f0c8",
-)
-spec = base.replace(
-    text=base.text.replace(
-        tokenizer=tok_cfg,
-        multi_text_policy="random_train_first_eval",
-    ),
-    label_mode="multi_label",
-    num_classes=23,
-)
-bundle = xylax.load(
-    train_source,
-    spec,
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
-)
-with bundle.iter_ready(epoch=0) as batches:
-    batch = next(iter(batches))
-    # batch["image"]:          float32 [32, 3, 224, 224]
-    # batch["input_ids"]:      int32   [32, 512]
-    # batch["attention_mask"]: bool    [32, 512]
-    # batch["label"]:          float32 [32, 23]
-```
+Use `from_mm_imdb(root, split="train", version="auto")` with the multi-label spec above. For a batch of 32, the expected
+image, token, token mask and label shapes are `[32,3,224,224]`, `[32,512]`, `[32,512]` and `[32,23]`. The
+[offline example](../../examples/multimodal/vision_text_benchmarks.py) builds a synthetic MM-IMDb archive and uses a
+local tokenizer.
 
 ### Contrastive image-caption training (`clip_224` / `siglip2_224`)
 
-```python
-import xylax
-import xylax.multimodal  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.multimodal import VisionTextSpec
-from xylax.sources import from_manifest
-
-source = from_manifest(
-    "/data/captions/train.jsonl",
-    format="jsonl",
-    split_column=None,
-    path_columns=("image_path",),
-    columns={"image": "image_path", "text": "captions"},
-    # dataset, split, and example_id are always attached automatically; pass []
-    # (or explicit scalar column names) to omit any extra manifest columns.
-    metadata_columns=[],
-)
-bundle = xylax.load(
-    source,
-    VisionTextSpec.from_preset("clip_224"),
-    loader_options=LoaderOptions(global_batch_size=64, mode="train", seed=0),
-)
-```
+Call `from_manifest` with `format="jsonl"`, `split_column=None`, `path_columns=("image_path",)`,
+`columns={"image": "image_path", "text": "captions"}` and `metadata_columns=[]` for one file per split. Choose the
+preset matching the encoder. Check [pair alignment](../tutorials/vision-text.md) before computing retrieval metrics.

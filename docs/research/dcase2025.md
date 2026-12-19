@@ -7,17 +7,31 @@
 and re-exported from `xylax.acoustic.dcase2025` and `xylax.acoustic`.
 
 You download and extract DCASE yourself, so it is loaded with a builder that takes the dataset directory, like the other
-[local benchmark releases](datasets.md#local-benchmark-releases). It has no URI.
+[local benchmark releases](../reference/datasets.md#local-benchmark-releases). It has no URI.
 
-General acoustic loading is in [acoustic.md](acoustic.md), and statistics outside DCASE in
-[extending.md](extending.md#dataset-statistics). Runnable scripts:
-[`dcase2025_efficientat.py`](../examples/acoustic/dcase2025_efficientat.py),
-[`compute_dcase_source_stats.py`](../examples/acoustic/compute_dcase_source_stats.py), and
-[`create_audio_corruptions.py`](../examples/acoustic/create_audio_corruptions.py).
+General acoustic loading is in [acoustic.md](../concepts/acoustic.md), and statistics outside DCASE in
+[extending.md](../how-to/extending.md#dataset-statistics). Runnable scripts:
+[`dcase2025_efficientat.py`](../../examples/acoustic/dcase2025_efficientat.py),
+[`compute_dcase_source_stats.py`](../../examples/acoustic/compute_dcase_source_stats.py), and
+[`create_audio_corruptions.py`](../../examples/acoustic/create_audio_corruptions.py).
 
 ## Direct EfficientAT 1-second view
 
 ```python
+from pathlib import Path
+import tempfile
+import numpy as np
+import soundfile as sf
+
+directory = tempfile.TemporaryDirectory()
+root = Path(directory.name)
+sf.write(root / "train.wav", np.sin(np.arange(32000) * 0.02), 32000)
+sf.write(root / "test.wav", np.cos(np.arange(32000) * 0.02), 32000)
+(root / "manifest.csv").write_text(
+    "path,split,scene_label,device,city\n"
+    "train.wav,dev_train_25,airport,A,vienna\n"
+    "test.wav,dev_test,bus,B,lyon\n"
+)
 import xylax
 import xylax.acoustic  # registers the acoustic presets
 from xylax.acoustic import AudioPreset
@@ -27,10 +41,11 @@ from xylax.core import LoaderOptions
 spec = AudioPreset.from_preset("dcase2025_task1_efficientat_32k_1s")
 
 bundle = xylax.load(
-    from_dcase2025("/path/to/dcase", split="dev_train_25"),
+    from_dcase2025(root, split="dev_train_25"),
     spec,
     loader_options=LoaderOptions(
-        global_batch_size=64,
+        num_workers=0,
+        global_batch_size=1,
         mode="train",
         seed=0,
         metadata_mode="numeric_only",
@@ -39,9 +54,10 @@ bundle = xylax.load(
 
 with bundle.iter_ready(epoch=0) as batches:
     batch = next(iter(batches))
-    features = batch["features"]  # float32 [64, 1, 128, 100] on JAX device
+    features = batch["features"]  # float32 [1, 1, 128, 100] on JAX device
     labels = batch["label"]
     padding_mask = batch["padding_mask"]
+assert features.shape == (1, 1, 128, 100)
 ```
 
 ## Split safety
@@ -131,11 +147,11 @@ from xylax.acoustic.stats import compute_feature_stats
 from xylax.core import LoaderOptions
 
 stats_bundle = make_source_dataset(
-    "/path/to/dcase",
+    root,
     split="dev_train_25",
     source_domain={"device": "A"},
     spec="dcase2025_task1_efficientat_32k_1s",
-    loader_options=LoaderOptions(global_batch_size=64, mode="eval"),
+    loader_options=LoaderOptions(num_workers=0, global_batch_size=1, mode="eval"),
 )
 
 # Defaults: feature_key="features", axes=("time",), groupby="device", cutpoint="device_frontend"
@@ -144,6 +160,7 @@ stats = compute_feature_stats(
     axes=("time",),
     groupby="device",
 )
+assert stats["A"]["mean"].shape == (128, 1)
 ```
 
 Why `feature_key="features"` is the default: at `cutpoint="device_frontend"`, every acoustic frontend emits canonical
@@ -176,20 +193,22 @@ from xylax.acoustic.dcase2025 import make_source_dataset, make_target_dataset
 from xylax.core import LoaderOptions, filter_by_metadata
 
 train_bundle = make_source_dataset(
-    "/path/to/dcase",
+    root,
     split="dev_train_25",
     source_domain={"device": "A"},
     spec="dcase2025_task1_efficientat_32k_1s",
-    loader_options=LoaderOptions(global_batch_size=64, mode="train", seed=0),
+    loader_options=LoaderOptions(
+        num_workers=0, global_batch_size=1, mode="train", seed=0
+    ),
     pre_filter=filter_by_metadata(city_in=("vienna", "lyon")),
 )
 
 target_bundle = make_target_dataset(
-    "/path/to/dcase",
+    root,
     split="dev_test",
     target_domain={"device": "B"},
     spec="dcase2025_task1_efficientat_32k_1s",
-    loader_options=LoaderOptions(global_batch_size=64, mode="eval"),
+    loader_options=LoaderOptions(num_workers=0, global_batch_size=1, mode="eval"),
 )
 ```
 
@@ -215,16 +234,8 @@ Key filtering rules:
   the split guard checks `split`, the source must report exactly that split, or the call raises `ValueError`; `manifest`
   cannot be combined with a source.
 
-```python
-from xylax.sources import from_hf
-
-target_bundle = make_target_dataset(
-    from_hf("<org>/<audio-dataset>", split="test"),
-    split="test",
-    allow_stats=False,  # "test" is not a DCASE split name
-    spec="dcase2025_task1_efficientat_32k_1s",
-)
-```
+For an external source, pass `make_target_dataset(source, split="test", allow_stats=False, spec=spec)` when the source
+reports the split `test`.
 
 ## Metadata modes and sidecars
 
@@ -240,18 +251,24 @@ from xylax.acoustic.datasets import from_dcase2025
 from xylax.core import LoaderOptions, MetadataSidecar
 
 spec = AudioPreset.from_preset("dcase2025_task1_efficientat_32k_1s")
-sidecar = MetadataSidecar(path="dcase_metadata.jsonl", policy="resume")
+sidecar = MetadataSidecar(path=root / "dcase_metadata.jsonl", policy="create")
 
 bundle = xylax.load(
-    from_dcase2025("/path/to/dcase", split="dev_test"),
+    from_dcase2025(root, split="dev_test"),
     spec,
     loader_options=LoaderOptions(
-        global_batch_size=64,
+        num_workers=0,
+        global_batch_size=1,
         mode="eval",
         metadata_mode="numeric_only",
     ),
     sidecar=sidecar,
 )
+
+with bundle.iter_host() as batches:
+    row = int(next(batches)["metadata"]["row_id"][0])
+assert sidecar.records[row]["device"] == "B"
+directory.cleanup()
 ```
 
 For interactive inspection of original strings on host without device transfer, call

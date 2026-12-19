@@ -272,4 +272,5 @@ DRIFT_REPORT.md
 # EGM scratch and raw team intake (see AGENTS.md)
 /tmp/egm/
 /tmp/intake/
+/.rhizome/issues/
 

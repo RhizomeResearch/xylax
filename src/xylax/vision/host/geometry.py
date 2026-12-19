@@ -406,7 +406,7 @@ def sample_dense_geometry(
         "grid_size": np.ascontiguousarray(
             input_size // config.patch_size, dtype=np.int32
         ),
-        # Numeric enum values shared by versions 1 to 3, see docs/vision.md.
+        # Versions 1 to 3 share these codes (docs/concepts/vision.md#numeric-records-and-replay).
         "image_interpolation": np.asarray(1, dtype=np.int32),
         "mask_interpolation": np.asarray(0, dtype=np.int32),
         "alignment": np.asarray(1, dtype=np.int32),

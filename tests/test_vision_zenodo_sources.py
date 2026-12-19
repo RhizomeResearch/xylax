@@ -73,14 +73,19 @@ def _write_tiny_imagefolder_zip(tmp_path: Path) -> tuple[Path, str]:
 
 
 def _install_v2_tiny_zenodo_record(
-    monkeypatch: pytest.MonkeyPatch, archive_path: Path, checksum: str
+    monkeypatch: pytest.MonkeyPatch,
+    archive_path: Path,
+    checksum: str,
+    *,
+    dataset_id="123",
+    filename="tiny.zip",
 ) -> None:
     def fetch_record(record_id: str) -> dict:
-        assert record_id == "123"
+        assert record_id == dataset_id
         return {
             "files": [
                 {
-                    "key": "tiny.zip",
+                    "key": filename,
                     "checksum": f"md5:{checksum}",
                     "size": archive_path.stat().st_size,
                     "links": {"content": "https://zenodo.org/api/files/unit/tiny.zip"},

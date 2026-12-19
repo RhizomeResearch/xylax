@@ -13,7 +13,7 @@ passed with ``--root``:
 
 Hub repository IDs and column names were checked against the Hub; repositories that
 need a dataset loading script do not load with ``datasets>=4`` and are not listed.
-See docs/datasets.md for download notes and segmentation datasets.
+See docs/reference/datasets.md for download notes and segmentation datasets.
 """
 
 from __future__ import annotations

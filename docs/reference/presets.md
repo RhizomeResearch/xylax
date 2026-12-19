@@ -6,9 +6,9 @@ policies, label transforms, normalization, and tensor layout while staying stric
 
 Runtime execution settings (`global_batch_size`, `mode`, `seed`, `view`, `num_workers`, `per_worker_buffer_size`,
 `intra_op_threads`, `drop_remainder`, `mixing_scope`, `metadata_mode`) are owned solely by `LoaderOptions`. How a preset
-is chosen for each task is in [vision.md §4](vision.md#4-how-to-choose-a-preset) and
-[acoustic.md §4](acoustic.md#4-choosing-a-preset-and-loading-data); [datasets.md](datasets.md) pairs presets with
-popular datasets.
+is chosen for each task is in [vision.md §4](../concepts/vision.md#4-how-to-choose-a-preset) and
+[acoustic.md §4](../concepts/acoustic.md#4-choosing-a-preset-and-loading-data); [datasets.md](datasets.md) pairs presets
+with popular datasets.
 
 ______________________________________________________________________
 
@@ -120,7 +120,7 @@ Pillow/JAX transforms are not RNG-identical to torchvision.
 
 Multi-crop specs use `VisionDINOv2Spec`, emit `global_crops` / `local_crops` in train mode and one `image` in eval. Crop
 streams use xylax's finite 9×9 blur; blur probabilities are probabilities of **applying** blur. The DINOv2 wrapper
-convention is described in [vision.md](vision.md#6-cifar-imagenet-dinov2-and-wilds-preset-contracts).
+convention is described in [vision.md](../concepts/vision.md#6-cifar-imagenet-dinov2-and-wilds-preset-contracts).
 
 ### Dense vision
 
@@ -133,7 +133,7 @@ local builders in `xylax.vision.datasets` read extracted releases and return ord
 | `ade20k_semantic`                                       | `from_ade20k(root, split="training")` reads `ADEChallengeData2016/images` and `annotations`. Native IDs 1–150 become slots 0–149, 0 is void, as in [Mask2Former](https://github.com/facebookresearch/Mask2Former/blob/main/datasets/prepare_ade20k_sem_seg.py).                                                                                                                                                                                                                                                                                                                                              |
 | `kitti_road_semantic`                                   | `from_kitti_road(data_road_root)` pairs the `training/image_2` frames with `*_road_*` GT, excluding lane GT. [KITTI Road](https://www.cvlibs.net/datasets/kitti/eval_road.php): red marks valid pixels, blue marks road. Valid background is class 0, road 1.                                                                                                                                                                                                                                                                                                                                                |
 | `coco_panoptic_lsj`                                     | `from_coco_panoptic(root, split="train2017")` joins images and annotations by `image_id`. The RGB PNG is `R + 256*G + 65536*B`; `segments` accepts official `segments_info` rows. Uses the [80 thing / 53 stuff categories](https://github.com/cocodataset/panopticapi/blob/master/panoptic_coco_categories.json), crowd/void exclusion, and [1024 px large-scale jitter](https://github.com/facebookresearch/Mask2Former/blob/main/mask2former/data/dataset_mappers/coco_panoptic_new_baseline_dataset_mapper.py). The default capacity of 128 covers the official train/val JSONs (maxima 98/71 segments). |
-| `shift_detection`, `shift_multitask`                    | The default `shift:<view>` source supplies 2-D boxes, classes, track IDs and camera. For full supervision request `semseg,depth,flow,det_3d,det_insseg_2d` as in [the example](../examples/vision/shift_multitask.py); semantic ID 0 is ignored.                                                                                                                                                                                                                                                                                                                                                             |
+| `shift_detection`, `shift_multitask`                    | The default `shift:<view>` source supplies 2-D boxes, classes, track IDs and camera. For full supervision request `semseg,depth,flow,det_3d,det_insseg_2d` as in [the example](../../examples/vision/shift_multitask.py); semantic ID 0 is ignored.                                                                                                                                                                                                                                                                                                                                                          |
 | `segmentation_a1`, `segmentation_a2`, `segmentation_a3` | Geometry templates with no targets. Add the families your records contain. Train with 512 px crops and scale ranges 0.1–2, 0.5–2, or 0.8–1.25, respectively.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `kitti_road`                                            | Legacy `VisionPairedSegmentationSpec` for an already-decoded single-channel class mask. Use `kitti_road_semantic` for the official RGB ground truth.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -168,8 +168,8 @@ All built-in acoustic presets use `AudioPreprocessConfig.resampler = "soxr"` and
 
 ### Text presets
 
-Import `xylax.text` to register the 4 built-in `TextSpec` presets ([text.md](text.md) covers tokenization and
-truncation):
+Import `xylax.text` to register the 4 built-in `TextSpec` presets ([text.md](../concepts/text.md) covers tokenization
+and truncation):
 
 | Preset                    | Tokenizer                                                                  | Length & Truncation                                            | Target Contract / Golden Status                                                                                            |
 | :------------------------ | :------------------------------------------------------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -186,44 +186,20 @@ built-in preset resolves anonymously:
 - **Gated `google/embeddinggemma-300m` (`max_length=2048`):** Accept the Hub license and set `HF_TOKEN` (or export
   `tokenizer.json` locally and use `TokenizerConfig.from_file(path)`):
 
-  ```python
-  import xylax.text  # noqa: F401
-  from xylax.text import TextSpec, TokenizerConfig
-
-  spec = TextSpec.from_preset("text_classification_512").replace(
-      tokenizer=TokenizerConfig.from_hf(
-          "google/embeddinggemma-300m",
-          revision="<40-hex-commit-sha>",
-      ),
-      max_length=2048,
-      labeled=False,
-  )
-  ```
+  Pin the tokenizer revision to its full commit hash. Set `max_length=2048` and `labeled=False` on
+  `text_classification_512` for unlabeled documents.
 
 - **SentencePiece-only `microsoft/deberta-v3-base`:** Because DeBERTa-v3 ships only `spm.model` on the Hub (no
   `tokenizer.json`), tokenize in a `wrap(..., adapter=..., fingerprint=...)` adapter and feed
   `TokenizerConfig.pretokenized(pad_token_id=0)`:
 
-  ```python
-  import xylax.text  # noqa: F401
-  from xylax.sources import wrap
-  from xylax.text import TextSpec, TokenizerConfig
-
-  source = wrap(
-      raw_records,
-      adapter=deberta_spm_adapter,  # returns {"input_ids": [...], "label": ...}
-      fingerprint="deberta-v3-spm@v1",
-  )
-  spec = TextSpec.from_preset("text_classification_512").replace(
-      tokenizer=TokenizerConfig.pretokenized(pad_token_id=0),
-      max_length=512,
-      num_classes=3,
-  )
-  ```
+  Set `num_classes` for the target task and update the adapter fingerprint whenever its mapping changes. See
+  [pre-tokenized input](../concepts/text.md).
 
 ### Multimodal vision+text presets
 
-Import `xylax.multimodal` to register the 4 built-in `VisionTextSpec` presets ([multimodal.md](multimodal.md)):
+Import `xylax.multimodal` to register the 4 built-in `VisionTextSpec` presets
+([multimodal.md](../concepts/multimodal.md)):
 
 | Preset                  | Vision Branch (`labeled=False`)                                             | Text Branch (`labeled=False`)                                                                                             | Target Contract / Golden Status                                                                                     |
 | :---------------------- | :-------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------ |
@@ -295,25 +271,28 @@ Every `PipelineBundle` returned by `load` or `load_inventory`, and the `.bundle`
 
 ```python
 from pathlib import Path
-
+import numpy as np
 import xylax
-import xylax.sources
-import xylax.vision  # noqa: F401
 from xylax.core import LoaderOptions
+from xylax.sources import wrap
 from xylax.vision import VisionClassificationSpec
 
-cifar_spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=10)
-# CIFAR-10 on the Hugging Face Hub names its image column "img".
-cifar_test = xylax.sources.from_hf(
-    "uoft-cs/cifar10", split="test", columns={"image": "img"}
-)
-bundle = xylax.load(
-    cifar_test,
-    cifar_spec,
-    loader_options=LoaderOptions(global_batch_size=256, mode="eval"),
-)
-Path("executed-xylax-config.json").write_bytes(bundle.config.to_bytes())
-full_digest = bundle.config.sha256()
+rng = np.random.default_rng(42)
+records = [
+    {"image": rng.integers(0, 256, (32, 32, 3), dtype=np.uint8), "label": i % 2}
+    for i in range(3)
+]
+source = wrap(records, fingerprint="three-images-seed42-v1")
+spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=2)
+options = LoaderOptions(global_batch_size=2, mode="eval", num_workers=0)
+bundle = xylax.load(source, spec, loader_options=options)
+
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "executed-xylax-config.json"
+    path.write_bytes(bundle.config.to_bytes())
+    full_digest = bundle.config.sha256()
 ```
 
 `ExecutedConfig` records:

@@ -221,8 +221,17 @@ flowchart TD
 
 ## System Verification
 
+- [Public guides](../../docs/index.md) and example fixtures run on CPU with
+  `uv run pytest tests/test_docs_snippets.py tests/test_examples.py tests/test_lars_local_example.py`.
+
+- [SKILL.md](.agents/skills/xylax/SKILL.md) is the packaged Xylax skill. Keep it byte-identical in the source
+  distribution and wheel. The wheel excludes every EGM map. Verify with
+  `uv build --no-sources && python tests/doctor/verify_release.py` in a clean build directory.
+
 - Import firewall, core/modality contracts, and cross-modal parity:
   `uv run pytest tests/test_import_firewall.py tests/test_modalities.py tests/test_cross_modal_parity.py tests/test_release_version.py`
+
 - Full default test suite: `uv run pytest`
+
 - CI lint: Ruff lint and formatting, `TID251` firewall probes, Markdown formatting, and ty:
   `sh tests/doctor/test_lint.sh`

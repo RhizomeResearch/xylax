@@ -11,9 +11,9 @@ Install the standalone text extra:
 pip install "xylax[text]>=2,<3"
 ```
 
-For dataset recipes (`UK-LEX`, `DeBERTa-v3`, `EmbeddingGemma`), see [datasets.md](datasets.md) and
-[presets.md](presets.md); the runnable example is
-[`examples/text/uk_lex_and_text_classification.py`](../examples/text/uk_lex_and_text_classification.py).
+For dataset recipes (`UK-LEX`, `DeBERTa-v3`, `EmbeddingGemma`), see [datasets.md](../reference/datasets.md) and
+[presets.md](../reference/presets.md); the runnable example is
+[`examples/text/uk_lex_and_text_classification.py`](../../examples/text/uk_lex_and_text_classification.py).
 
 ______________________________________________________________________
 
@@ -50,7 +50,12 @@ hf_tok = TokenizerConfig.from_hf(
 )
 
 # 2. Local tokenizer.json exported on disk (portable cache fingerprint; no absolute path in provenance)
-file_tok = TokenizerConfig.from_file("/data/tokenizers/tokenizer.json", lowercase=False)
+from pathlib import Path
+from tokenizers import Tokenizer, models
+
+path = Path("tokenizer.json")
+Tokenizer(models.WordLevel({"red": 0})).save(str(path))
+file_tok = TokenizerConfig.from_file(path, lowercase=False)
 
 # 3. Zero-dependency pass-through for pre-tokenized IDs or custom wrap(..., adapter=...) tokenizers
 pre_tok = TokenizerConfig.pretokenized(pad_token_id=0)
@@ -113,12 +118,8 @@ ______________________________________________________________________
 ### Long-document multi-label classification (`UK-LEX` + `modernbert`)
 
 ```python
-import xylax
-import xylax.text  # noqa: F401
-from xylax.core import CachePolicy, LoaderOptions
 from xylax.text import TextSpec, from_uk_lex
 
-source = from_uk_lex("/data/uklex", split="train", subset="uk_lex69")
 spec = TextSpec.from_preset("modernbert").replace(
     max_length=8192,
     train_truncation="random_window",
@@ -126,52 +127,14 @@ spec = TextSpec.from_preset("modernbert").replace(
     label_mode="multi_label",
     num_classes=69,
 )
-bundle = xylax.load(
-    source,
-    spec,
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
-    cache=CachePolicy(
-        "/nvme/cache/uklex_modernbert",
-        max_bytes=16 * 1024**3,
-        max_examples=100_000,
-    ),
-)
-print(bundle.describe())
-with bundle.iter_ready(epoch=0) as batches:
-    batch = next(iter(batches))
-    # batch["input_ids"]:      int32 [32, 8192]
-    # batch["attention_mask"]: bool  [32, 8192]
-    # batch["label"]:          float32 [32, 69]
 ```
 
 ### Cross-encoder pair classification (`text_pair_512`)
 
-```python
-import xylax
-import xylax.text  # noqa: F401
-from xylax.core import LoaderOptions
-from xylax.sources import from_hf
-from xylax.text import TextSpec, TokenizerConfig
-
-source = from_hf(
-    "nyu-mll/glue",
-    config_name="mrpc",
-    split="train",
-    columns={"text": "sentence1", "text_pair": "sentence2", "label": "label"},
-)
-spec = TextSpec.from_preset("text_pair_512").replace(
-    tokenizer=TokenizerConfig.from_hf(
-        "answerdotai/ModernBERT-base",
-        revision="8949b909ec900327062f0ebf497f51aef5e6f0c8",
-    ),
-    num_classes=2,
-)
-bundle = xylax.load(
-    source,
-    spec,
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
-)
-```
+Project `sentence1` and `sentence2` to `text` and `text_pair` through the `columns` argument of
+`from_hf("nyu-mll/glue", config_name="mrpc", split="train", ...)`. Use
+`TextSpec.from_preset("text_pair_512").replace(tokenizer=hf_tok, num_classes=2)`. The
+[text example](../../examples/text/uk_lex_and_text_classification.py) builds a local tokenizer and records.
 
 ### Zero-dependency pre-tokenized pass-through (custom `sentencepiece` / `tiktoken`)
 
@@ -184,8 +147,8 @@ from xylax.text import TextSpec, TokenizerConfig
 
 # Custom adapter returning unpadded integer input_ids + label
 source = wrap(
-    raw_records,
-    adapter=my_sentencepiece_adapter,
+    [{"tokens": [3, 5], "label": 1}],
+    adapter=lambda row: {"input_ids": row["tokens"], "label": row["label"]},
     fingerprint="spm-v1-dataset-v1",
 )
 spec = TextSpec.from_preset("text_classification_512").replace(
@@ -196,6 +159,10 @@ spec = TextSpec.from_preset("text_classification_512").replace(
 bundle = xylax.load(
     source,
     spec,
-    loader_options=LoaderOptions(global_batch_size=32, mode="train", seed=0),
+    loader_options=LoaderOptions(
+        global_batch_size=1, mode="eval", num_workers=0, seed=0
+    ),
 )
+with bundle.iter_ready() as batches:
+    assert next(batches)["attention_mask"].sum() == 2
 ```

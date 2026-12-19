@@ -24,8 +24,9 @@ stage-typed caching, committed-batch replay, and 38 golden tests.
 - **Declarative frozen `PipelineSpec` presets:** `VisionClassificationSpec`, `VisionDINOv2Spec`, `VisionDenseSpec`,
   `VisionPairedSegmentationSpec`, and `AudioPreset` are registered in `PRESET_REGISTRY` and customized with
   `Spec.from_preset(...).replace(...)`. `spec.preset_hash()` is a SHA-256 digest in the `"xylax.preset.v1:"` namespace.
-  The [preset catalog](docs/presets.md) covers image and speech encoders, native semantic and panoptic annotations, and
-  full-duration environmental clips, with references, layouts, and model-side operations for each family.
+  The [preset catalog](docs/reference/presets.md) covers image and speech encoders, native semantic and panoptic
+  annotations, and full-duration environmental clips, with references, layouts, and model-side operations for each
+  family.
 - **Acyclic host/device architecture & import firewall:** JAX- and SciPy-free host packages (`xylax.core`,
   `xylax.vision.host`, `xylax.acoustic.host`) are separated from pure-JAX device packages (`xylax.jax`,
   `xylax.vision.device`, `xylax.acoustic.device`), enforced via Ruff `TID251`, subprocess isolation tests, and spawned
@@ -106,7 +107,7 @@ stage-typed caching, committed-batch replay, and 38 golden tests.
   `drop_unmapped`). Sources report `SourceProvenance` (`verified`, `user_fingerprint`, or `unverified`); `CachePolicy`
   and `load_replay_epoch` reject `unverified` sources. Custom URI loaders can parse query options with
   `xylax.core.sources.split_uri_options(uri, prefix, *, allowed)` and their values with `parse_uri_bool` and
-  `parse_uri_list`. See [the sources guide](docs/sources.md).
+  `parse_uri_list`. See [the sources guide](docs/how-to/sources.md).
 - **`[tfds-audio]` extra for TFDS `Audio` datasets:** TFDS restores `Audio` features only with TensorFlow, so
   `from_tfds` and `tfds:` need `xylax[tfds-audio]` for datasets that have them and otherwise raise `ImportError` naming
   the extra. It installs the CPU-only `tensorflow-cpu` on x86_64 Linux and `tensorflow` on arm64 Linux and Apple-silicon
@@ -163,7 +164,7 @@ fingerprints and are rebuilt.
   (`tests/test_dense_numerical_parity.py`; device-stage floats to `1e-5`); only the record fields removed by design
   differ, and the semantic class map and pixel validity no longer ship apart from `target_index_map`, which reproduces
   them on every supervised pixel.
-- The [golden suite](docs/golden_tests.md) covers 27 acoustic tests, 3 vision Poisson seamless cloning tests, and 8 text
-  and multimodal tokenizer tests. `check_report.py --expected 38` requires all 38 to run with zero skips.
+- The [golden suite](docs/dev/golden-tests.md) covers 27 acoustic tests, 3 vision Poisson seamless cloning tests, and 8
+  text and multimodal tokenizer tests. `check_report.py --expected 38` requires all 38 to run with zero skips.
 - Deterministic numerical parity against the frozen TensorFlow reference arrays is verified in
   `tests/test_v1_numerical_parity.py` against `tests/fixtures/v1_7_reference.npz` with zero TensorFlow installed.

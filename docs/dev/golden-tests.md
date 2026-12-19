@@ -12,9 +12,10 @@ multimodal tokenizers (`modernbert`, `clip_224`, `siglip2_224`, `biomedclip_224`
 (`xylax.text.host.tokenizer`) and are verified bit-for-bit against pinned `transformers` and `open_clip` JSON fixtures
 under `tests/text/golden/fixtures/`.
 
-The certified frontend parameters are listed in [presets.md](presets.md#acoustic-frontend-contracts), and the modality
-guides summarize what each suite covers ([vision.md §9](vision.md#9-golden-compatibility-and-contract-tests),
-[acoustic.md §7](acoustic.md#7-golden-compatibility-tests)).
+The certified frontend parameters are listed in [presets.md](../reference/presets.md#acoustic-frontend-contracts), and
+the modality guides summarize what each suite covers
+([vision.md §9](../concepts/vision.md#9-golden-compatibility-and-contract-tests),
+[acoustic.md §7](../concepts/acoustic.md#7-golden-compatibility-tests)).
 
 ## Certification levels
 

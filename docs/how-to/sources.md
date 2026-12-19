@@ -32,7 +32,8 @@ use. The package adds no default dependency beyond `pyarrow>=18.0.0`.
 
 ¹ `[tfds-audio]` for datasets with `Audio` features; see [`from_tfds`](#from_tfds).
 
-² `shift:` downloads (`download=true`) also need `[hf]`; see [datasets.md](datasets.md#driving-scenes-shift).
+² `shift:` downloads (`download=true`) also need `[hf]`; see
+[datasets.md](../reference/datasets.md#driving-scenes-shift).
 
 **URI or builder?** It depends on who chooses where the files live:
 
@@ -43,8 +44,8 @@ use. The package adds no default dependency beyond `pyarrow>=18.0.0`.
   `load_shift_splits`, `load_zenodo_imagefolder_splits` and `load_wilds_vision_splits`).
 - **You choose: use a builder.** Files you wrote or extracted are read by a Python function that takes their location:
   the generic builders above for your own data, and `from_<dataset>(root, *, split, ...)` for a benchmark release you
-  downloaded. Those live in `xylax.vision.datasets` ([list](datasets.md#local-benchmark-releases)),
-  `xylax.acoustic.datasets` ([DCASE 2025](dcase2025.md)), `xylax.text.datasets` (`from_uk_lex`), and
+  downloaded. Those live in `xylax.vision.datasets` ([list](../reference/datasets.md#local-benchmark-releases)),
+  `xylax.acoustic.datasets` ([DCASE 2025](../research/dcase2025.md)), `xylax.text.datasets` (`from_uk_lex`), and
   `xylax.multimodal.datasets` (`from_mm_imdb`). Pass the source to `xylax.load` without `split=`.
 
 A URI never contains a path, so there are no `folder:`, `manifest:` or `arrow:` prefixes, and no column query options.
@@ -53,8 +54,8 @@ builder. The pre-2.0 `hf_audio:` and `local_audio:` prefixes are gone and raise 
 
 ## Loading a Source
 
-Runnable versions of every builder below live in [`examples/sources/`](../examples/README.md#sources), and
-[datasets.md](datasets.md) lists ready-made recipes for popular datasets.
+Runnable versions of every builder below live in [`examples/sources/`](../../examples/README.md#sources), and
+[datasets.md](../reference/datasets.md) lists ready-made recipes for popular datasets.
 
 Every loader entrypoint (`xylax.load`, `xylax.load_replay_epoch`, `create_minic_datasets`,
 `create_audio_corruption_datasets`, `load_bucketed_eval`, `xylax.create_corruption_datasets`) takes
@@ -65,21 +66,25 @@ Every loader entrypoint (`xylax.load`, `xylax.load_replay_epoch`, `create_minic_
 - mixed URI / `RecordSource` sequences raise `ValueError`.
 
 ```python
+from pathlib import Path
+import tempfile
+from PIL import Image
 import xylax
-from xylax.core.specs import LoaderOptions
+from xylax.core import LoaderOptions
 from xylax.sources import from_folder
-import xylax.vision  # noqa: F401
-from xylax.vision.specs import VisionClassificationSpec
+from xylax.vision import VisionClassificationSpec
 
-options = LoaderOptions(global_batch_size=64, mode="train", seed=0, num_workers=4)
-spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=10)
-
-# A catalog URI names the dataset; split= picks the split.
-from_uri = xylax.load("hf:ylecun/mnist", spec, split="train", loader_options=options)
-# A RecordSource is already one split, so split= stays None.
-from_disk = xylax.load(
-    from_folder("/data/digits", split="train"), spec, loader_options=options
-)
+directory = tempfile.TemporaryDirectory()
+root = Path(directory.name)
+folder = root / "train" / "red"
+folder.mkdir(parents=True)
+photo = folder / "frame.png"
+Image.new("RGB", (32, 32), "red").save(photo)
+train = from_folder(root, split="train")
+spec = VisionClassificationSpec.from_preset("cifar10").replace(num_classes=2)
+options = LoaderOptions(global_batch_size=1, mode="eval", num_workers=0)
+bundle = xylax.load(train, spec, loader_options=options)
+assert bundle.cardinality == 1
 ```
 
 Before spawning workers, `load()` checks the source's top-level keys (`record_keys()`) against the keys the spec needs.
@@ -97,10 +102,8 @@ spawned workers. All builders except `from_folder` and `wrap` accept the payload
 ### `from_folder`
 
 ```python
-from xylax.sources import from_folder
-
-train = from_folder("/data/imagenet", split="train")  # <root>/train/<class>/<file>
-unlabeled = from_folder("/data/unlabeled", layout="unlabeled")  # <root>/<file>
+unlabeled = from_folder(folder, layout="unlabeled")
+assert len(train) == len(unlabeled) == 1
 ```
 
 - Emits `path` and, for class-folder trees, `label` (an `int64` class index). Both vision and acoustic specs read these
@@ -118,15 +121,17 @@ unlabeled = from_folder("/data/unlabeled", layout="unlabeled")  # <root>/<file>
 ```python
 from xylax.sources import from_manifest
 
-esc50_fold5 = from_manifest(
-    "ESC-50-master/meta/esc50.csv",
-    base_dir="ESC-50-master/audio",
+manifest = root / "records.csv"
+manifest.write_text("filename,fold,target,category\nframe.png,5,0,red\n")
+source = from_manifest(
+    manifest,
+    base_dir=folder,
     split_column="fold",
     split="5",
-    columns={"path": "filename", "label": "target"},
+    columns={"image": "filename", "label": "target"},
     metadata_columns=["category"],
-    dataset_name="esc50",
 )
+assert source.get_record_metadata(0)["category"] == "red"
 ```
 
 - Formats: CSV, TSV (`.tsv`, `.tab`), and JSONL (`format="auto"` picks by suffix). CSV/TSV parse with Arrow's C++
@@ -157,11 +162,13 @@ esc50_fold5 = from_manifest(
 ```python
 from xylax.sources import from_columns
 
-lars = from_columns(
-    {"image": image_paths, "mask": mask_paths},
-    path_columns=("image", "mask"),
-    base_dir="/data/lars",
+source = from_columns(
+    {"image": ["frame.png"], "label": [0]},
+    path_columns=("image",),
+    base_dir=folder,
+    stat_assets=True,
 )
+assert len(source) == 1
 ```
 
 Build a source from a sequence of dicts or a mapping of equal-length columns (ragged record keys fill with `None`). Path
@@ -171,15 +178,20 @@ Values must be Arrow-convertible; pass arbitrary Python objects through `wrap(..
 ### `from_arrow_table` (and Parquet)
 
 ```python
+import hashlib
+import pyarrow as pa
 import pyarrow.parquet as pq
-
 from xylax.sources import from_arrow_table
 
+table = pa.table({"img": [photo.read_bytes()], "label": [0]})
+parquet = root / "train.parquet"
+pq.write_table(table, parquet)
 source = from_arrow_table(
-    pq.read_table("train.parquet"),
-    fingerprint="train.parquet@sha256:...",
+    pq.read_table(parquet),
+    fingerprint=hashlib.sha256(parquet.read_bytes()).hexdigest(),
     columns={"image": "img"},
 )
+assert len(source) == 1
 ```
 
 Serves a caller-owned `pyarrow.Table`. Without `fingerprint` the source is `"unverified"` (see
@@ -196,7 +208,11 @@ for example `table.take(pa.array(range(start, start + length)))`.
 ```python
 from xylax.sources import from_arrow
 
-source = from_arrow("/nvme/shards/train-*.arrow", columns={"image": "img"})
+shard = root / "train-0.arrow"
+with pa.ipc.new_file(str(shard), table.schema) as writer:
+    writer.write_table(table)
+source = from_arrow(str(root / "train-*.arrow"), columns={"image": "img"})
+assert len(source) == 1
 ```
 
 - Accepts one path, a sorted glob, or a sequence of paths to **uncompressed Arrow IPC files** with identical schemas.
@@ -213,12 +229,12 @@ source = from_arrow("/nvme/shards/train-*.arrow", columns={"image": "img"})
 ### `from_hf`
 
 ```python
+from datasets import Dataset
 from xylax.sources import from_hf
 
-cifar = from_hf("uoft-cs/cifar10", split="test", columns={"image": "img"})
-librispeech = from_hf(
-    "hf-internal-testing/librispeech_asr_dummy", config_name="clean", split="validation"
-)
+table = Dataset.from_dict({"img": [photo.read_bytes()], "label": [0]})
+source = from_hf(table, columns={"image": "img"})
+assert source[0]["image"] == photo.read_bytes()
 ```
 
 - Accepts a repository name (with required `split`, cached under `<data_dir>/hf`) or an open map-style
@@ -230,17 +246,12 @@ librispeech = from_hf(
 - `hf:<repo>?config=<name>&revision=<rev>` is the URI form; any other query option raises `ValueError`.
 - `datasets>=4` no longer runs dataset loading scripts, so repositories that ship only a `<name>.py` script (for example
   `google/speech_commands` and `frgfm/imagenette`) fail to load. Use a parquet copy of the dataset or its original
-  files; [datasets.md](datasets.md) lists working repositories.
+  files; [datasets.md](../reference/datasets.md) lists working repositories.
 
 ### `from_tfds`
 
-```python
-from xylax.sources import from_tfds
-
-speech = from_tfds(
-    "speech_commands", split="test", data_dir="/data/tensorflow_datasets"
-)
-```
+For a prepared split, use `from_tfds("speech_commands", split="test", data_dir=prepared_directory)`. The
+[backend example](../../examples/sources/hf_and_tfds.py) shows both supported builder styles.
 
 - Reads **prepared** TFDS ArrayRecord splits by name (under `data_dir`) or builder directory; it never downloads or
   prepares data. `split` is required and supports slices. A missing `array-record` raises `ImportError` when the source
@@ -281,10 +292,12 @@ need only `[tfds]` and never import TensorFlow. With `[tfds-audio]`:
 from xylax.sources import wrap
 
 source = wrap(
-    torch_dataset,  # any object with __len__ and __getitem__
+    [(photo.read_bytes(), 0)],  # any object with __len__ and __getitem__
     keys=("image", "label"),  # name tuple items; or pass a picklable adapter=
     fingerprint="my-dataset-v3",
 )
+assert source[0]["label"] == 0
+directory.cleanup()
 ```
 
 - Duck-types `__len__` / `__getitem__` (no `grain` or `torch` import) and accepts Python sequences, Grain
@@ -398,11 +411,11 @@ through file locks and atomic renames, which FUSE mounts do not support reliably
 
 ## Dataset Recipes
 
-[datasets.md](datasets.md) gives the source call, preset, and download notes for CIFAR, MNIST, Imagenette, ImageNet,
-Food-101, WILDS, SHIFT, Speech Commands, ESC-50, UrbanSound8K, AudioSet, DCASE 2025, and more, backed by the runnable
-catalogs [`examples/vision/popular_datasets.py`](../examples/vision/popular_datasets.py) and
-[`examples/acoustic/popular_datasets.py`](../examples/acoustic/popular_datasets.py) (SHIFT by
-[`examples/vision/shift_multitask.py`](../examples/vision/shift_multitask.py)).
+[datasets.md](../reference/datasets.md) gives the source call, preset, and download notes for CIFAR, MNIST, Imagenette,
+ImageNet, Food-101, WILDS, SHIFT, Speech Commands, ESC-50, UrbanSound8K, AudioSet, DCASE 2025, and more, backed by the
+runnable catalogs [`examples/vision/popular_datasets.py`](../../examples/vision/popular_datasets.py) and
+[`examples/acoustic/popular_datasets.py`](../../examples/acoustic/popular_datasets.py) (SHIFT by
+[`examples/vision/shift_multitask.py`](../../examples/vision/shift_multitask.py)).
 
 ## Testing
 

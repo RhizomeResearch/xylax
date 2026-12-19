@@ -36,11 +36,11 @@ or image+text workloads previously had to leave `xylax` or write ad-hoc glue aro
 in the initial v2.0.0 codebase:
 
 1. **No text tokenization, windowing, or static-shape batching layer:** `xylax.jax.prefetch` rejects strings, bytes, and
-   object arrays at the H2D boundary, and [presets.md](../presets.md)'s `clip_image_224` preset left text tokenization
-   and pairing external. Callers had to hand-roll tokenizers, truncation/windowing for long documents (e.g.,
-   2,000–10,000+ token legal statutes in `UK-LEX`), multi-string caption/plot selection (`MM-IMDb`, COCO), and
-   `int32`/`bool` padding without breaking XLA static shapes or oversubscribing Rust Rayon threadpools inside spawned
-   Grain workers.
+   object arrays at the H2D boundary, and
+   [the `clip_image_224` preset](../reference/presets.md#classification-and-image-encoders) left text tokenization and
+   pairing external. Callers had to hand-roll tokenizers, truncation/windowing for long documents (e.g., 2,000–10,000+
+   token legal statutes in `UK-LEX`), multi-string caption/plot selection (`MM-IMDb`, COCO), and `int32`/`bool` padding
+   without breaking XLA static shapes or oversubscribing Rust Rayon threadpools inside spawned Grain workers.
 1. **No multimodal composition without duplicating vision code:** `xylax.vision` and `xylax.acoustic` were isolated
    sibling packages with `Modality = Literal["vision", "acoustic"]`. Building an image+text pipeline forced callers
    either to copy vision's decode/crop/RandAugment/normalize stages or to stitch two disconnected iterators
@@ -132,7 +132,8 @@ with Rayon clamping, and a `CorruptionModality` split.
   `compile_with_artifacts(...)` defaulting to `self.compile(...)`, keeping abstract 4-parameter `PipelineSpec.compile`
   backward-compatible across all existing and third-party specs.
 - **Canonical upstream `DATASET_REGISTRY` names:** `"arxivcap"` and `"biomedica"` register with `builder=None` and
-  `default_preset="biomedclip_224"`, matching `audioset`; [datasets.md](../datasets.md) documents the `ArxivCap-60k` (96
+  `default_preset="biomedclip_224"`, matching `audioset`;
+  [the dataset catalog](../reference/datasets.md#text-and-multimodal-benchmarks) documents the `ArxivCap-60k` (96
   classes) and `BIOMEDICA-15k` (64 classes) generic-loader recipes.
 - **`from_uk_lex` split surface:** Matches upstream Zenodo `6355465` chronological splits (`"train"`, `"val"`, `"test"`,
   `"all"`) with an optional `years: Sequence[int] | None = None` filter and scalar `year` metadata.
@@ -374,7 +375,8 @@ releases into a `TabularRecordSource` with lazy image paths, `list[str]` plots, 
 `year`/`imdb_id` metadata
 ([`src/xylax/multimodal/host/sources/EGM.md`](../../src/xylax/multimodal/host/sources/EGM.md)).
 `xylax.multimodal.datasets` registers `mm_imdb` (with builder), `arxivcap` (`builder=None`), and `biomedica`
-(`builder=None`); generic-loader recipes for `ArxivCap-60k` and `BIOMEDICA-15k` live in [datasets.md](../datasets.md).
+(`builder=None`); generic-loader recipes for `ArxivCap-60k` and `BIOMEDICA-15k` live in
+[the dataset catalog](../reference/datasets.md#text-and-multimodal-benchmarks).
 
 ______________________________________________________________________
 
@@ -427,7 +429,9 @@ ______________________________________________________________________
   is gated (HTTP 401), and duplicating presets solely for `max_length` or `image_size` inflates permanent hash
   contracts.
 - **Reason for Rejection:** Model-family presets must resolve anonymously with `[golden]` parity tests; `EmbeddingGemma`
-  and `DeBERTa-v3` are documented as recipes in [presets.md](../presets.md), and size variants use `.replace(...)`.
+  and `DeBERTa-v3` are documented as recipes in
+  [the preset catalog](../reference/presets.md#standalone-text-recipes-embeddinggemma-deberta-v3), and size variants use
+  `.replace(...)`.
 
 ### Alternative G: In-Memory `TabularRecordSource`, One-Off `UKLexRecordSource`, or Auto-Downloading for `UK-LEX` and `MM-IMDb`
 
@@ -443,7 +447,8 @@ ______________________________________________________________________
 - **Pros:** Automates subsampling 6.4M `ArxivCap` and 24M `BIOMEDICA` corpora into 60k/15k splits.
 - **Cons:** Embeds paper-specific ETL that cannot run offline and ties registry keys to fixed row counts.
 - **Reason for Rejection:** Generic disk/Hub loaders cover curated tables directly (matching `AudioSet`), with canonical
-  `"arxivcap"` and `"biomedica"` registry names and documented recipes in [datasets.md](../datasets.md).
+  `"arxivcap"` and `"biomedica"` registry names and documented recipes in
+  [the dataset catalog](../reference/datasets.md#text-and-multimodal-benchmarks).
 
 ### Alternative I: Bundling `transformers`/`sentencepiece`, Dynamic Padding, Sequence Packing, or `[B, K, L]` Multi-Chunk Eval
 
@@ -476,17 +481,17 @@ ______________________________________________________________________
 
 ## Risks & Limits
 
-| Risk / Limit                                                                                              | Impact                                                                                                                                                                   | Mitigation                                                                                                                                                       |
-| :-------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unpinned `TokenizerConfig.from_hf(..., revision=None)`, air-gapped nodes, or multi-host shared `data_dir` | Upstream Hub edits invalidate caches/replays; concurrent multi-host downloads risk 429s or NFS contention.                                                               | Pin 40-hex commit SHAs on built-in presets, probe cached pinned SHAs locally (`local_files_only=True`), and recommend pre-staged / node-local `data_dir`.        |
-| `VisionTextSpec` + `CachePolicy(cutpoint="auto")` in training mode                                        | Stochastic vision crops force `"host_preprocessed"`, materializing uncompressed `uint8` images alongside compact token IDs.                                              | Use `cache=None` for NVMe JPEG multimodal training and `cutpoint="host_ready"` for deterministic eval caching; decoupled branch caching is a Future Improvement. |
-| `multi_text_policy="random_train_first_eval"` on uncached training (`clip_224`, `MM-IMDb`)                | Tokenizes all `M <= 64` candidates per record even though `SampleWindowAndFrameOp` selects 1 per epoch.                                                                  | Keeps `"host_preprocessed"` numeric-only; text-only runs with large `M` can enable `CachePolicy(cutpoint="host_preprocessed")` to amortize tokenization.         |
-| Lazy byte-offset JSONL startup scan and random `os.pread` I/O on non-local/FUSE filesystems               | One `O(file_size)` sequential scan + SHA-256 at open; random seeks are slower on high-latency FUSE mounts.                                                               | Keep manifests `< 16 MiB` in memory (`in_memory="auto"`), allow explicit `in_memory=True/False`, and recommend local NVMe or `from_arrow` on FUSE.               |
-| `from_mm_imdb` in-memory plot storage and 26k–34k small-file startup I/O                                  | Scanning individual `<id>.json` files is slow on FUSE/NFS; plot lists duplicate across workers.                                                                          | `preflight_worker_source` alerts above `256 MiB` / `25%` RAM; stage on local NVMe or convert once to `from_arrow` on network mounts.                             |
-| Silent truncation beyond `max_length`                                                                     | Long documents (`UK-LEX` >8,192 tokens) lose content past `max_length` under `head` / `head_tail`.                                                                       | Expose `train_truncation="random_window"` and `head_tail` with configurable `head_ratio` ([text.md](../text.md)).                                                |
-| Unmapped auxiliary prose columns and post-hoc `project(leaf, ...)` under `metadata_columns=None`          | Secondary prose columns (`abstract`, `ocr_text`) or post-hoc renames remain auto-retained in metadata.                                                                   | Pass `columns=` on leaf builders and explicit `metadata_columns=[...]` on multi-prose tables ([datasets.md](../datasets.md), [sources.md](../sources.md)).       |
-| Multimodal `224px` `/dev/shm` sizing in default Docker containers                                         | `VisionTextSpec` at `224px`, `B=64`, `num_workers=4`, `per_worker_buffer_size=2` needs `~74 MiB` `/dev/shm` (above Docker's `64 MiB` default).                           | Document container `--shm-size` or lowering `per_worker_buffer_size` / `num_workers` ([multimodal.md](../multimodal.md)).                                        |
-| Future upstream release layout revisions (`UK-LEX`, `MM-IMDb`)                                            | Re-packaged upstream releases may alter JSON keys or split filenames (current Zenodo `6355465` and IDKG layouts are documented in the `host/sources/EGM.md` blueprints). | Fail closed with explicit missing-file / missing-column diagnostics; custom derived tables load directly via `from_manifest` / `from_arrow`.                     |
+| Risk / Limit                                                                                              | Impact                                                                                                                                                                   | Mitigation                                                                                                                                                                                                                                        |
+| :-------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Unpinned `TokenizerConfig.from_hf(..., revision=None)`, air-gapped nodes, or multi-host shared `data_dir` | Upstream Hub edits invalidate caches/replays; concurrent multi-host downloads risk 429s or NFS contention.                                                               | Pin 40-hex commit SHAs on built-in presets, probe cached pinned SHAs locally (`local_files_only=True`), and recommend pre-staged / node-local `data_dir`.                                                                                         |
+| `VisionTextSpec` + `CachePolicy(cutpoint="auto")` in training mode                                        | Stochastic vision crops force `"host_preprocessed"`, materializing uncompressed `uint8` images alongside compact token IDs.                                              | Use `cache=None` for NVMe JPEG multimodal training and `cutpoint="host_ready"` for deterministic eval caching; decoupled branch caching is a Future Improvement.                                                                                  |
+| `multi_text_policy="random_train_first_eval"` on uncached training (`clip_224`, `MM-IMDb`)                | Tokenizes all `M <= 64` candidates per record even though `SampleWindowAndFrameOp` selects 1 per epoch.                                                                  | Keeps `"host_preprocessed"` numeric-only; text-only runs with large `M` can enable `CachePolicy(cutpoint="host_preprocessed")` to amortize tokenization.                                                                                          |
+| Lazy byte-offset JSONL startup scan and random `os.pread` I/O on non-local/FUSE filesystems               | One `O(file_size)` sequential scan + SHA-256 at open; random seeks are slower on high-latency FUSE mounts.                                                               | Keep manifests `< 16 MiB` in memory (`in_memory="auto"`), allow explicit `in_memory=True/False`, and recommend local NVMe or `from_arrow` on FUSE.                                                                                                |
+| `from_mm_imdb` in-memory plot storage and 26k–34k small-file startup I/O                                  | Scanning individual `<id>.json` files is slow on FUSE/NFS; plot lists duplicate across workers.                                                                          | `preflight_worker_source` alerts above `256 MiB` / `25%` RAM; stage on local NVMe or convert once to `from_arrow` on network mounts.                                                                                                              |
+| Silent truncation beyond `max_length`                                                                     | Long documents (`UK-LEX` >8,192 tokens) lose content past `max_length` under `head` / `head_tail`.                                                                       | Expose `train_truncation="random_window"` and `head_tail` with configurable `head_ratio` ([truncation](../concepts/text.md#3-textspec-truncation-multi-text-pairs-and-labels)).                                                                   |
+| Unmapped auxiliary prose columns and post-hoc `project(leaf, ...)` under `metadata_columns=None`          | Secondary prose columns (`abstract`, `ocr_text`) or post-hoc renames remain auto-retained in metadata.                                                                   | Pass `columns=` on leaf builders and explicit `metadata_columns=[...]` on multi-prose tables ([the dataset catalog](../reference/datasets.md#text-and-multimodal-benchmarks), [column projection](../how-to/sources.md#projection-and-metadata)). |
+| Multimodal `224px` `/dev/shm` sizing in default Docker containers                                         | `VisionTextSpec` at `224px`, `B=64`, `num_workers=4`, `per_worker_buffer_size=2` needs `~74 MiB` `/dev/shm` (above Docker's `64 MiB` default).                           | Document container `--shm-size` or lowering `per_worker_buffer_size` / `num_workers` ([shared memory](../concepts/multimodal.md#3-caching-devshm-and-performance-guidance)).                                                                      |
+| Future upstream release layout revisions (`UK-LEX`, `MM-IMDb`)                                            | Re-packaged upstream releases may alter JSON keys or split filenames (current Zenodo `6355465` and IDKG layouts are documented in the `host/sources/EGM.md` blueprints). | Fail closed with explicit missing-file / missing-column diagnostics; custom derived tables load directly via `from_manifest` / `from_arrow`.                                                                                                      |
 
 ______________________________________________________________________
 
@@ -499,8 +504,9 @@ ______________________________________________________________________
 - Package blueprints: [`src/xylax/EGM.md`](../../src/xylax/EGM.md),
   [`src/xylax/text/EGM.md`](../../src/xylax/text/EGM.md),
   [`src/xylax/multimodal/EGM.md`](../../src/xylax/multimodal/EGM.md).
-- User guides: [text.md](../text.md), [multimodal.md](../multimodal.md), [presets.md](../presets.md),
-  [datasets.md](../datasets.md), [golden_tests.md](../golden_tests.md).
+- [Text](../concepts/text.md), [vision and text](../concepts/multimodal.md), [presets](../reference/presets.md),
+  [datasets](../reference/datasets.md) and [golden tests](../dev/golden-tests.md) document the public contracts and
+  certification evidence.
 - Upstream benchmarks: Chalkidis & Søgaard ACL 2022 UK-LEX (Zenodo `6355465`), MM-IMDb / MM-IMDb 2.0 (IDKG, ACM MM '23),
   `MMInstruction/ArxivCap`, `BIOMEDICA/biomedica_webdataset_24M`.
 

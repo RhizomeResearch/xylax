@@ -1,0 +1,16 @@
+{
+  "README.md": "index.md",
+  "acoustic.md": "concepts/acoustic.md",
+  "api.md": "reference/api/index.md",
+  "datasets.md": "reference/datasets.md",
+  "dcase2025.md": "research/dcase2025.md",
+  "extending.md": "how-to/extending.md",
+  "getting_started.md": "getting-started.md",
+  "golden_tests.md": "reference/stability.md",
+  "inventory.md": "how-to/inventory.md",
+  "multimodal.md": "concepts/multimodal.md",
+  "presets.md": "reference/presets.md",
+  "sources.md": "how-to/sources.md",
+  "text.md": "concepts/text.md",
+  "vision.md": "concepts/vision.md"
+}
