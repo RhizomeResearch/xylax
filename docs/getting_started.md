@@ -4,6 +4,13 @@ This page explains how a xylax pipeline is put together, how to iterate it in a 
 debug it. Installation and a first example are in the [README](../README.md); the rest of the documentation is indexed
 in [docs/README.md](README.md).
 
+For xylax 2.0.0 on Python 3.11–3.13, install the base package from PyPI. The
+[installation guide](../README.md#installation) lists the optional extras for each modality.
+
+```bash
+pip install "xylax>=2,<3"
+```
+
 ## The five pieces
 
 ```text

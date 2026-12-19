@@ -1,4 +1,4 @@
-# xylax documentation
+# xylax 2.0.0 documentation
 
 Start with [Getting Started](getting_started.md), then read the guide for your data and modality. The runnable scripts
 behind every page are indexed in [examples/README.md](../examples/README.md).

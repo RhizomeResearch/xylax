@@ -8,7 +8,7 @@ run in base `xylax` with zero optional extras.
 Install the standalone text extra:
 
 ```bash
-pip install "xylax[text]"
+pip install "xylax[text]>=2,<3"
 ```
 
 For dataset recipes (`UK-LEX`, `DeBERTa-v3`, `EmbeddingGemma`), see [datasets.md](datasets.md) and

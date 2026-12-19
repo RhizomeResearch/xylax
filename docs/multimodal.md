@@ -7,7 +7,7 @@ provenance with zero duplicated image code.
 Install both modality extras:
 
 ```bash
-pip install "xylax[vision,text]"
+pip install "xylax[vision,text]>=2,<3"
 ```
 
 For dataset recipes (`MM-IMDb 2.0/1.0`, `ArxivCap-60k`, `BIOMEDICA-15k`), see [datasets.md](datasets.md) and

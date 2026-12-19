@@ -15,16 +15,19 @@ ______________________________________________________________________
 
 ## Installation
 
-**Requirements:** Python 3.11–3.13. Install platform-neutral base `xylax` alongside your preferred JAX accelerator
-plugin (`jax[cuda12]`, `jax[tpu]`, or CPU `jax`), plus the extras you need:
+xylax 2.0.0 supports Python 3.11–3.13. Install the base package from [PyPI](https://pypi.org/project/xylax/) or choose
+the extras for your workload. The base package includes CPU JAX. For GPU or TPU, also install the appropriate JAX
+accelerator plugin.
 
 ```bash
-pip install "xylax[vision,hf]"
+pip install "xylax>=2,<3"
+# For vision workloads:
+pip install "xylax[vision,hf]>=2,<3"
 # or for audio workloads:
-pip install "xylax[acoustic,hf]"
+pip install "xylax[acoustic,hf]>=2,<3"
 # or for standalone text / multimodal vision+text:
-pip install "xylax[text]"
-pip install "xylax[vision,text]"
+pip install "xylax[text]>=2,<3"
+pip install "xylax[vision,text]>=2,<3"
 ```
 
 | Extra / Layer       | Packages                                                                                                                     | Purpose                                                                                                                                                                      |

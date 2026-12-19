@@ -1,12 +1,13 @@
 # Changelog
 
-## 2.0.0 — Unreleased
+## 2.0.0
 
-First release of `xylax`: a **Google Grain + NumPy host layer** and a **pure-JAX device layer** across core, vision, and
-acoustic pipelines, with zero `tensorflow`, `torch`, or `torchcodec` in runtime dependencies. It includes 74 built-in
-presets (40 vision and 34 acoustic, plus 2 vision aliases), recorded-geometry dense pipelines that compose semantic,
-panoptic, instance, depth, flow, and camera targets, a SHIFT driving-dataset source, vision and audio corruptions, DCASE
-2025 split-safety guards, offline inventory admission, stage-typed caching, committed-batch replay, and 30 golden tests.
+First release of `xylax`: a **Google Grain + NumPy host layer** and a **pure-JAX device layer** across core, vision,
+acoustic, text, and multimodal pipelines, with zero `tensorflow`, `torch`, or `torchcodec` in runtime dependencies. It
+includes 82 built-in presets (40 vision, 34 acoustic, 4 text, and 4 multimodal, plus 2 vision aliases),
+recorded-geometry dense pipelines that compose semantic, panoptic, instance, depth, flow, and camera targets, a SHIFT
+driving-dataset source, vision and audio corruptions, DCASE 2025 split-safety guards, offline inventory admission,
+stage-typed caching, committed-batch replay, and 38 golden tests.
 
 ### Added
 
@@ -162,8 +163,7 @@ fingerprints and are rebuilt.
   (`tests/test_dense_numerical_parity.py`; device-stage floats to `1e-5`); only the record fields removed by design
   differ, and the semantic class map and pixel validity no longer ship apart from `target_index_map`, which reproduces
   them on every supervised pixel.
-- The golden suite covers 20 acoustic frontend tests against the reference fixtures in `tests/acoustic/golden/`, 7
-  fixture-policy tests, and 3 vision Poisson seamless cloning tests. `check_report.py --expected 30` requires all 30 to
-  run with zero skips.
+- The [golden suite](docs/golden_tests.md) covers 27 acoustic tests, 3 vision Poisson seamless cloning tests, and 8 text
+  and multimodal tokenizer tests. `check_report.py --expected 38` requires all 38 to run with zero skips.
 - Deterministic numerical parity against the frozen TensorFlow reference arrays is verified in
   `tests/test_v1_numerical_parity.py` against `tests/fixtures/v1_7_reference.npz` with zero TensorFlow installed.
